@@ -1,0 +1,88 @@
+.screen {
+  min-height: 100vh;
+  box-sizing: border-box;
+}
+
+.main {
+  max-width: 1200px;
+  margin: 0 auto;
+  padding: 32px 24px 48px;
+  display: flex;
+  flex-direction: column;
+  gap: 28px;
+}
+
+.head {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.title {
+  margin: 0;
+  max-width: 900px;
+  font-size: clamp(34px, 4.4vw, 52px);
+  line-height: 1.04;
+  letter-spacing: -0.02em;
+  font-weight: 700;
+  text-wrap: balance;
+  overflow-wrap: anywhere;
+}
+
+.title:focus {
+  outline: none;
+}
+
+.summary {
+  margin: 0;
+  font-size: 18px;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+
+.columns {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 28px;
+  align-items: flex-start;
+}
+
+.document {
+  flex: 999 1 560px;
+  min-width: 0;
+}
+
+.side {
+  flex: 1 1 360px;
+  min-width: 0;
+}
+
+.box {
+  box-sizing: border-box;
+  max-width: 640px;
+  padding: 32px 36px;
+  border-radius: 16px;
+  background: var(--paper);
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+
+.problem {
+  margin: 0;
+  font-weight: 500;
+}
+
+/* Wide screens: the document stays in view while a long list of differences scrolls. */
+@media (min-width: 900px) {
+  .document {
+    position: sticky;
+    top: 16px;
+  }
+}

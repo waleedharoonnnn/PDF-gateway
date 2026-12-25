@@ -30,6 +30,7 @@ from scanner.models import (
     NOT_CROSS_CHECKED_NOTE,
     UNSURE_BLANK_NOTE,
     CrossCheck,
+    InspectResult,
     PageImage,
     PageOcr,
     PageSummary,
@@ -47,12 +48,32 @@ from scanner.pipeline import inspect_pdf
 from scanner.verdict import decide
 
 ProgressFn = Callable[[Progress], None]
+# Called once with the read pages (renders and extracted words) before OCR starts, so a
+# caller can keep page images and the file's words. Exceptions from it propagate.
+InspectedFn = Callable[[InspectResult], None]
 
 _NOTES = {
     CrossCheck.OCR_ONLY: NOT_CROSS_CHECKED_NOTE,
     CrossCheck.PARTLY: NOT_CROSS_CHECKED_NOTE,
     CrossCheck.UNSURE_BLANK: UNSURE_BLANK_NOTE,
 }
+
+# Steps reported in ``ScanResult.timings``. "read" includes both renders and the
+# per-image decoding in the sandboxed worker.
+TIMING_STEPS = (
+    "read",
+    "ocr_pages",
+    "ocr_images",
+    "decode",
+    "compare_extractors",
+    "hard_to_see",
+    "readings",
+    "image_text",
+    "actualtext",
+    "coverage",
+    "safe_text",
+    "merge_verdict",
+)
 
 _default_cache: MemoryCache | None = None
 
@@ -97,6 +118,7 @@ def scan_pdf(
     settings: ScannerSettings | None = None,
     on_progress: ProgressFn | None = None,
     cache: OcrCache | None = None,
+    on_inspected: InspectedFn | None = None,
 ) -> ScanResult:
     settings = settings or get_settings()
     start = time.perf_counter()
@@ -104,6 +126,13 @@ def scan_pdf(
     def report(step: ScanStep, done: int, total: int) -> None:
         if on_progress:
             on_progress(Progress(step=step, done=done, total=total))
+
+    timings = dict.fromkeys(TIMING_STEPS, 0.0)
+
+    def lap(step: str, since: float) -> float:
+        now = time.perf_counter()
+        timings[step] += now - since
+        return now
 
     try:
         inspected = inspect_pdf(data, settings, on_page=lambda d, t: report(ScanStep.READING, d, t))
@@ -114,6 +143,10 @@ def scan_pdf(
 
     pages = inspected.pages
     total = len(pages)
+    t = lap("read", start)
+    if on_inspected:
+        on_inspected(inspected)
+        t = time.perf_counter()  # the caller's time is not part of any step
     try:
         renders: list[RenderedPage] = []
         for p in pages:
@@ -126,8 +159,9 @@ def scan_pdf(
             settings,
             cache if cache is not None else default_cache(settings),
             __version__,
-            on_page=lambda d, t: report(ScanStep.OCR, d, t),
+            on_page=lambda d, n: report(ScanStep.OCR, d, n),
         )
+        t = lap("ocr_pages", t)
         # Gap 1 extension: every image again, at its stored resolution.
         images = [im for p in pages for im in (p.images or [])]
         image_reads = ocr_images(
@@ -137,6 +171,7 @@ def scan_pdf(
             cache if cache is not None else default_cache(settings),
             __version__,
         )
+        t = lap("ocr_images", t)
     except OcrError as exc:
         return _blocked(data, exc.code.value, exc.message, start, inspected.page_count)
     except Exception:
@@ -155,38 +190,45 @@ def scan_pdf(
         for n, (page, ocr, second) in enumerate(
             zip(pages, ocrs, readings[1::2], strict=True), start=1
         ):
+            t = time.perf_counter()
             comparison = compare_page(page, ocr, settings)
             page_diffs = list(comparison.diffs)
+            t = lap("compare_extractors", t)
             # Gap 1: text a person may miss (OCR words, also inside images, and PDF text).
             # Both readings are checked: small print may only be read at the higher DPI.
             if page.render_second is None:  # checked above; never compare half a page
                 raise RuntimeError("second render missing")
             image = _decode(page.render)
+            image_second = _decode(page.render_second)
+            t = lap("decode", t)
             hard = ocr_hard_to_see(ocr, image, page.render.dpi, settings)
-            hard_second = ocr_hard_to_see(
-                second, _decode(page.render_second), page.render_second.dpi, settings
-            )
+            hard_second = ocr_hard_to_see(second, image_second, page.render_second.dpi, settings)
             page_diffs.extend(h.diff for h in hard)
             page_diffs.extend(h.diff for h in hard_second)
             page_diffs.extend(static_hard_to_see(page.page, page.static_findings, page_diffs))
+            t = lap("hard_to_see", t)
             # Gap 1: the two OCR readings must agree.
             uncertain = compare_readings(
                 ocr, second, settings.ocr_noise_min_similarity, settings.line_match_min_score
             )
+            t = lap("readings", t)
             for im, read in by_page.get(page.page, []):
                 found = image_text(ocr, second, im, read, image, page.render.dpi, settings)
                 page_diffs.extend(found.hard)
                 uncertain.extend(found.uncertain)
             page_diffs.extend(u.diff for u in uncertain)
+            t = lap("image_text", t)
             # Gap 3: every ActualText value against the words OCR reads at its place.
             # When the values could not be read, a check error already needs review.
             labels = compare_actual_texts(page.actual_texts or [], ocr, second, settings)
             page_diffs.extend(labels.diffs)
+            t = lap("actualtext", t)
             # Gap 2: text with nothing in the file to compare against is not a difference,
             # but the page is marked as not cross-checked (never PASSED).
             coverage = page_coverage(page_diffs, page, ocr, second, image, settings)
             diffs.extend(coverage.diffs)
             unchecked = coverage.state in NOT_CHECKED_STATES
+            t = lap("coverage", t)
             hard_marks: dict[int, str] = {}
             for h in hard:
                 hard_marks[h.words[0]] = h.diff.page_text
@@ -218,12 +260,15 @@ def scan_pdf(
                     actualtext_unchecked=labels.unchecked,
                 )
             )
+            lap("safe_text", t)
             report(ScanStep.COMPARING, n, total)
+        t = time.perf_counter()
         static = {p.page: p.static_findings for p in pages}
         findings = merge(diffs, static)
         for s in summaries:
             s.differences = sum(1 for f in findings if s.page in f.pages)
         verdict, reasons = decide(inspected.page_count, summaries, findings)
+        lap("merge_verdict", t)
     except Exception:
         return _blocked(
             data,
@@ -244,6 +289,7 @@ def scan_pdf(
         pages=summaries,
         safe_text=safe,
         seconds=round(time.perf_counter() - start, 3),
+        timings={k: round(v, 4) for k, v in timings.items()},
     )
 
 
@@ -252,6 +298,7 @@ def scan_file(
     settings: ScannerSettings | None = None,
     on_progress: ProgressFn | None = None,
     cache: OcrCache | None = None,
+    on_inspected: InspectedFn | None = None,
 ) -> ScanResult:
     settings = settings or get_settings()
     size = path.stat().st_size
@@ -267,4 +314,4 @@ def scan_file(
             time.perf_counter(),
             digest=(sha.hexdigest(), size),
         )
-    return scan_pdf(path.read_bytes(), settings, on_progress, cache)
+    return scan_pdf(path.read_bytes(), settings, on_progress, cache, on_inspected)

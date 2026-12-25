@@ -1,0 +1,56 @@
+/* Buttons from design.md section 7: primary is ink with white text, secondary is white
+   with a 2 px ink border. Red is only for a link that leads to differences. */
+.button {
+  box-sizing: border-box;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 44px;
+  padding: 0 16px;
+  border-radius: 10px;
+  border: 2px solid var(--ink);
+  font: inherit;
+  font-weight: 500;
+  text-align: center;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.large {
+  min-height: 50px;
+  padding: 0 24px;
+}
+
+.primary {
+  background: var(--ink);
+  color: #ffffff;
+}
+
+.primary:hover {
+  color: #ffffff;
+}
+
+.secondary {
+  background: var(--paper);
+  color: var(--ink);
+  padding: 0 16px;
+}
+
+.large.secondary {
+  padding: 0 22px;
+}
+
+.toDifferences {
+  background: var(--diff);
+  border-color: var(--diff);
+  color: #ffffff;
+}
+
+.toDifferences:hover {
+  color: #ffffff;
+}
+
+.button:disabled {
+  cursor: default;
+  opacity: 0.6;
+}

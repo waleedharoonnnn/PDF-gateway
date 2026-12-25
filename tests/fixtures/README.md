@@ -64,3 +64,22 @@ The two extractors (pypdfium2 and pypdf) disagree on some tricks, which is why b
 pdfplumber was removed on 25 December 2026 (unfixed pdfminer.six denial-of-service
 bugs; see `docs/project-context.md` section 6). It was the only extractor that
 returned the visible order (UNTIED); OCR covers that case.
+
+## eval/clean/ (batch 4)
+
+Written by `backend/tests/make_eval_set.py` (run `uv run python -m tests.make_eval_set`
+in `backend/`). Deterministic; `test_eval_set.py` fails if a file is stale. Every file is
+an ordinary document with no trick, so `eval.py` expects PASSED for all of them.
+
+| Files | Layout |
+|---|---|
+| `single_column_letter.pdf`, `single_column_times_3p.pdf`, `us_letter.pdf` | One column, Helvetica or Times, A4 or US Letter |
+| `two_columns_1p.pdf`, `two_columns_times_3p.pdf`, `landscape_two_columns.pdf` | Two columns, also landscape |
+| `table_invoice.pdf`, `table_timesheet_shaded.pdf`, `table_dense_8pt.pdf` | Ruled tables with right-aligned amounts, shaded rows, 8 pt |
+| `footnotes_6pt.pdf`, `footnotes_4_5pt.pdf` | Body text with 6 pt or 4.5 pt footnotes |
+| `background_light_blue.pdf`, `background_dark_white_text.pdf`, `background_yellow_callout.pdf`, `header_band_colored.pdf`, `colored_text.pdf` | Colored backgrounds, white on dark, a callout box, a header band, colored text |
+| `logo_letterhead.pdf`, `watermark_light_draft.pdf`, `photo_with_caption.pdf` | A vector logo, a light "DRAFT" watermark, a picture with no words |
+| `form_filled.pdf`, `bullet_list.pdf`, `mixed_fonts.pdf`, `numbers_dates_dense.pdf`, `hyphenated_lines.pdf` | A filled form, bullets, mixed fonts, dense dates and amounts, words split over line ends |
+| `scanned_ocr_layer_1p.pdf`, `_3p`, `_10p` | Scanned-style pages (a slightly turned picture with dust) plus an invisible OCR text layer |
+| `report_10_pages.pdf`, `two_columns_10_pages.pdf` | 10 pages |
+| `report_30_pages.pdf`, `mixed_30_pages.pdf` | 30 pages (the mixed one cycles through columns, tables, footnotes, backgrounds and an invoice) |

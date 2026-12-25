@@ -1,0 +1,73 @@
+.panel {
+  flex: 1 1 480px;
+  min-width: 0;
+  box-sizing: border-box;
+  background: var(--ink);
+  color: var(--file-text);
+  padding: 36px;
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+
+.heading {
+  margin: 0 0 4px;
+  font-size: 22px;
+  font-weight: 700;
+}
+
+.hint {
+  margin: 0;
+  color: var(--file-muted);
+}
+
+.grid {
+  flex: 1;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: 12px;
+}
+
+.card {
+  width: 100%;
+  height: 100%;
+  min-height: 136px;
+  box-sizing: border-box;
+  padding: 16px;
+  border: 0;
+  border-radius: 10px;
+  background: var(--paper);
+  color: var(--ink);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.card[aria-pressed='true'] {
+  background: var(--diff);
+  color: #ffffff;
+}
+
+.name {
+  font-size: 15px;
+  font-weight: 500;
+}
+
+.word {
+  font-family: var(--font-file);
+  font-weight: 700;
+  font-size: 23px;
+  line-height: 1.1;
+  overflow-wrap: anywhere;
+}
+
+.side {
+  font-size: 14px;
+}

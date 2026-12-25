@@ -326,3 +326,5 @@ class ScanResult(BaseModel):
     pages: list[PageSummary] = Field(default_factory=list)
     safe_text: list[SafeTextPage] = Field(default_factory=list)
     seconds: float = 0.0
+    # Wall-clock seconds per step (see TIMING_STEPS in scan.py), for evaluation only.
+    timings: dict[str, float] = Field(default_factory=dict)

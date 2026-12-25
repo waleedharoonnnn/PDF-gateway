@@ -19,9 +19,10 @@ Read at the start of every session: `docs/project-context.md` (why and what was 
 ## Layout
 
 - `backend/scanner/`: the scanner package (no web code; usable from the CLI and reusable in AgentShield)
-- `backend/app/`: FastAPI app (batch 5)
+- `backend/app/`: FastAPI app (batch 5): routes, runner, database (`models.py`, `scans.py`), file store (`filestore/`)
+- `backend/migrations/`: Alembic migrations (one per schema change; never edit an applied one)
 - `backend/tests/`: Python tests
-- `frontend/`: React + TypeScript + Vite (batch 6)
+- `frontend/`: React + TypeScript + Vite (batch 6): `src/upload/`, `src/report/` (screens), `src/components/`, `src/lib/` (wording and logic, unit-tested), `src/api/` (client, hooks, generated types), `e2e/` (Playwright)
 - `tests/fixtures/`: shared sample PDFs (harmless content only; never copy third-party samples here)
 
 ## Commands
@@ -34,10 +35,18 @@ Backend (run in `backend/`, uses uv; Python 3.12 pinned in `.python-version`, ex
 - `uv run mypy scanner app`: type check (strict)
 - `uv run pip-audit`: dependency vulnerability check
 - `uv export --no-dev --no-hashes --format requirements-txt -o requirements.txt`: refresh `requirements.txt` after changing dependencies
+- `uv run alembic upgrade head`: migrate the database (uses `DATABASE_URL_DIRECT`)
+- `uv run uvicorn app.main:app`: start the API, one process only (docs at http://127.0.0.1:8000/docs)
+- `docker build -t pdf-gateway-backend .` then `docker run --rm -p 8000:8000 --env-file .env pdf-gateway-backend`: the same with Tesseract in Docker
+
+API tests in `tests/api/` need `DATABASE_URL` in `backend/.env`; they run in a throwaway `test_*` schema and are skipped with a reason when it is unset. Never point tests at SQLite.
 
 Frontend (run in `frontend/`; `.npmrc` saves exact versions):
 
-- `npm ci`, `npm test`, `npm run build`, `npm run lint`
+- `npm ci`, `npm test`, `npm run build`, `npm run lint`, `npm run typecheck`
+- `npm run dev`: the UI at http://127.0.0.1:5173; `/api` is forwarded to the backend at 127.0.0.1:8000 (start uvicorn first)
+- `npm run api:types`: after any API change, rewrites `src/api/openapi.json` and `src/api/schema.ts` (our own generator in `scripts/`: openapi-typescript needs TypeScript 5's compiler API, which TypeScript 7 lacks). `backend/tests/test_openapi_snapshot.py` fails until this is run.
+- `npm run e2e`: Playwright against the real backend (needs `backend/.env`, Tesseract, Neon) in the installed Microsoft Edge; starts uvicorn and Vite itself if they are not running. About 4 minutes.
 
 Settings come from environment variables with the `GATEWAY_` prefix (see `.env.example` and `backend/scanner/config.py`).
 

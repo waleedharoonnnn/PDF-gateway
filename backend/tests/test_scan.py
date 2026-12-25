@@ -117,7 +117,20 @@ def test_cache_hit_gives_the_same_result(settings: ScannerSettings) -> None:
     first = scan_pdf(simple_pdf(2), settings, cache=cache)
     assert len(cache) == 4  # two pages, two resolutions each
     second = scan_pdf(simple_pdf(2), settings, cache=cache)
-    assert first.model_dump(exclude={"seconds"}) == second.model_dump(exclude={"seconds"})
+    varies = {"seconds", "timings"}
+    assert first.model_dump(exclude=varies) == second.model_dump(exclude=varies)
+
+
+def test_timings_cover_every_step(module_settings: ScannerSettings) -> None:
+    from scanner.scan import TIMING_STEPS
+
+    result = _scan(GENERATED / "clean_single.pdf", module_settings)
+    assert tuple(result.timings) == TIMING_STEPS
+    assert all(v >= 0 for v in result.timings.values())
+    assert result.timings["ocr_pages"] > 0 and result.timings["read"] > 0
+    # the steps are measured one after another, so they cannot add up to more than the total
+    assert sum(result.timings.values()) <= result.seconds + 0.01
+    assert scan_pdf(b"not a pdf", module_settings).timings == {}  # blocked: no steps
 
 
 # --- failing closed: none of these may ever pass ---------------------------------------

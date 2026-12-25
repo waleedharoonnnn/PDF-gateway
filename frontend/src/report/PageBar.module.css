@@ -1,0 +1,100 @@
+.bar {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 20px;
+}
+
+.heading {
+  margin: 0;
+  font-size: 22px;
+  font-weight: 700;
+}
+
+.controls {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.pages {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.page {
+  box-sizing: border-box;
+  width: 64px;
+  height: 80px;
+  padding: 8px;
+  border: 3px solid var(--paper);
+  border-radius: 6px;
+  background: var(--paper);
+  color: var(--ink);
+  font: inherit;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: space-between;
+  text-align: left;
+}
+
+.page[aria-current='page'] {
+  border-color: var(--ink);
+}
+
+.number {
+  font-size: 18px;
+  line-height: 1;
+  font-weight: 700;
+}
+
+.tag {
+  font-size: 13px;
+  line-height: 1;
+  font-weight: 700;
+  border-radius: 5px;
+  padding: 4px 0;
+}
+
+.diff {
+  padding: 4px 8px;
+  background: var(--diff);
+  color: #ffffff;
+}
+
+.ok {
+  color: var(--match);
+}
+
+/* Neutral: not cross-checked, unclear, incomplete. Gray dot plus words, never red. */
+.neutral {
+  display: flex;
+  align-items: flex-start;
+  gap: 4px;
+  padding: 0;
+  color: var(--muted);
+  font-weight: 500;
+  line-height: 1.05;
+}
+
+.dot {
+  flex: none;
+  width: 7px;
+  height: 7px;
+  margin-top: 3px;
+  border-radius: 50%;
+  background: var(--waiting);
+}

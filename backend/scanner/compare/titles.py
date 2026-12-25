@@ -25,6 +25,17 @@ EXPLANATIONS: dict[DifferenceType, str] = {
         "A program reading this file gets the same characters in a different order, "
         "which can change the word."
     ),
+    DifferenceType.HARD_TO_SEE_TEXT: (
+        "A program can read this text, but a person looking at the page may easily miss it."
+    ),
+    DifferenceType.ACTUAL_TEXT_MISMATCH: (
+        "This place carries a hidden label (ActualText). Programs that use it read the "
+        "label instead of the words a person sees."
+    ),
+    DifferenceType.OCR_DISAGREEMENT: (
+        "The page was read twice at different resolutions and the readings disagree, "
+        "so the words on the page are uncertain."
+    ),
 }
 HIGH_NOTE = " Numbers, dates, negations and approve or reject words can reverse the meaning."
 
@@ -60,6 +71,25 @@ def title(d: RawDiff) -> str:
                 f"The {unit} are in a different order: the page shows {quote(p)}, "
                 f"the file says {quote(f)}"
             )
+        case DifferenceType.HARD_TO_SEE_TEXT:
+            what = {"faint": "Very faint", "tiny": "Very small"}.get(d.note, "Very faint and small")
+            return f"{what} text that a person may miss: {quote(p or f)}"
+        case DifferenceType.OCR_DISAGREEMENT:
+            if d.note == "image":
+                return f"A picture on the page holds words the page reading missed: {quote(f)}"
+            return (
+                f"The page reads {quote(p) if p else 'nothing'} at one resolution "
+                f"and {quote(f) if f else 'nothing'} at another"
+            )
+        case DifferenceType.ACTUAL_TEXT_MISMATCH:
+            if Kind.NUMBER in d.kinds and (nums := _first_numbers(d)) is not None:
+                return f"A hidden label changes the number from {nums[0]} to {nums[1]}"
+            if Kind.DATE in d.kinds:
+                return f"A hidden label changes the date from {quote(p)} to {quote(f)}"
+            if not f:
+                return f"A hidden empty label removes words from the file: {quote(p)}"
+            shown = quote(p) if p else "nothing"
+            return f"The page shows {shown} but a hidden label says {quote(f)}"
         case DifferenceType.CHANGED_TEXT:
             if Kind.NUMBER in d.kinds and (nums := _first_numbers(d)) is not None:
                 return f"A number changes from {nums[0]} to {nums[1]}"
@@ -69,5 +99,12 @@ def title(d: RawDiff) -> str:
     raise ValueError(d.type)  # pragma: no cover
 
 
+IMAGE_EXPLANATION = (
+    "A program that pulls the pictures out of this file can read these words, but they "
+    "are too small or faint to read on the page."
+)
+
+
 def explanation(d: RawDiff) -> str:
-    return EXPLANATIONS[d.type] + (HIGH_NOTE if d.kinds else "")
+    base = IMAGE_EXPLANATION if d.note == "image" else EXPLANATIONS[d.type]
+    return base + (HIGH_NOTE if d.kinds else "")

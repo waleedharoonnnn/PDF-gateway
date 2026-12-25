@@ -67,8 +67,3 @@ def compare_page(page: PageResult, ocr: PageOcr, settings: ScannerSettings) -> P
             )
         )
     return result
-
-
-def safe_text(ocr: PageOcr) -> str:
-    """Text for an LLM: OCR words only, one line per OCR line."""
-    return "\n".join(" ".join(text for text, _, _ in line) for line in ocr_lines(ocr))

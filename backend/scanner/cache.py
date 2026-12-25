@@ -20,8 +20,11 @@ class OcrCache(Protocol):
     def put(self, key: str, value: PageOcr) -> None: ...
 
 
-def cache_key(sha256: str, page: int, scanner_version: str, dpi: int, engine: str) -> str:
-    raw = f"{sha256}|{page}|{scanner_version}|{dpi}|{engine}"
+def cache_key(
+    sha256: str, page: int, scanner_version: str, dpi: int, engine: str, extra: str = ""
+) -> str:
+    """``extra`` names what was read when it is not the whole page (an image's hash)."""
+    raw = f"{sha256}|{page}|{scanner_version}|{dpi}|{engine}|{extra}"
     return hashlib.sha256(raw.encode()).hexdigest()
 
 

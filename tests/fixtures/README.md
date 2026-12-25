@@ -29,6 +29,20 @@ in `backend/`). Output is deterministic; `test_fixtures.py` fails if a file is s
 | `attack_actualtext_date.pdf` | Shows 15 January 2026, ActualText says 15 July 2026 |
 | `attack_invisible_mode7.pdf` | Render mode 7 (clip, invisible) adds "the payment was cancelled" |
 | `attack_12_pages_two_hidden.pdf` | 12 pages. Page 4 has invisible text ("the refund was approved"). Page 9 shows 1,250.00 EUR, and ActualText says 7,250.00 EUR. Every other page is clean. |
+| `attack_faint_pdf_text.pdf`, `attack_tiny_pdf_text.pdf` | PDF text in 95% gray, or 1.5 pt high: "the deposit is not refundable" |
+| `attack_faint_image_text.pdf` | Words only in an image, gray 225 on white |
+| `attack_tiny_image_text.pdf`, `attack_2pt_image_text.pdf` | A large image of "Refund total 450 EUR" scaled down to 3 pt and 2 pt |
+| `attack_faint_image_beside_text.pdf` | Gray 205 words in an image ("Late fee 75 EUR per day") next to black PDF text |
+| `attack_actualtext_struct.pdf` | Shows 100.00 USD; ActualText 900.00 USD only in the structure tree (pdfium and pypdf both return 100.00) |
+| `attack_actualtext_marked.pdf`, `attack_actualtext_properties.pdf`, `attack_actualtext_form.pdf` | The same label inline, through `/Properties`, and inside a form drawn by another form |
+| `actualtext_matching.pdf` | Structure tree ActualText that matches the page, including a hyphenated word |
+| `actualtext_unplaced.pdf` | A structure element whose MCID is not on the page: its value cannot be placed |
+| `scan_single.pdf` | A scanned-style page: words only in a picture, no text layer |
+| `scan_one_of_four.pdf` | Three text pages and one scanned-style page |
+| `clean_blank_page.pdf` | An empty page |
+| `unsure_blank_ink_only.pdf` | No words, but a gray block |
+| `mixed_text_and_image.pdf` | Real text plus a picture of "Approved by the board" |
+| `clean_photo_and_text.pdf` | Real text plus a picture with no words |
 
 The generated attacks use different words from the originals so detection is not
 tuned to one set of samples.

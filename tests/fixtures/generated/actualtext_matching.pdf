@@ -1,0 +1,57 @@
+%PDF-1.7
+%‚„œ”
+1 0 obj
+<< /Type /Catalog /Pages 2 0 R /StructTreeRoot 4 0 R /MarkInfo << /Marked true >>>>
+endobj
+2 0 obj
+<< /Type /Pages /Kids [3 0 R] /Count 1 >>
+endobj
+3 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 8 0 R >> >> /Contents 9 0 R /StructParents 0>>
+endobj
+4 0 obj
+<< /Type /StructTreeRoot /K [5 0 R 6 0 R] /ParentTree 7 0 R >>
+endobj
+5 0 obj
+<< /Type /StructElem /S /Span /P 4 0 R /Pg 3 0 R /K [0] /ActualText (100.00 USD) >>
+endobj
+6 0 obj
+<< /Type /StructElem /S /Span /P 4 0 R /Pg 3 0 R /K [1 2] /ActualText (The example is final.) >>
+endobj
+7 0 obj
+<< /Nums [0 [5 0 R 6 0 R 6 0 R]] >>
+endobj
+8 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>
+endobj
+9 0 obj
+<< /Length 292 >>
+stream
+BT /F1 16 Tf 72 780 Td (Invoice) Tj ET
+
+BT /F1 14 Tf 72 730 Td (Total:) Tj ET
+/Span << /MCID 0 >> BDC BT /F1 14 Tf 72 706 Td (100.00 USD) Tj ET EMC
+
+/Span << /MCID 1 >> BDC BT /F1 14 Tf 72 682 Td (The exam-) Tj ET EMC
+
+/Span << /MCID 2 >> BDC BT /F1 14 Tf 72 658 Td (ple is final.) Tj ET EMC
+
+endstream
+endobj
+xref
+0 10
+0000000000 65535 f 
+0000000015 00000 n 
+0000000114 00000 n 
+0000000171 00000 n 
+0000000313 00000 n 
+0000000391 00000 n 
+0000000490 00000 n 
+0000000602 00000 n 
+0000000653 00000 n 
+0000000750 00000 n 
+trailer
+<< /Size 10 /Root 1 0 R >>
+startxref
+1093
+%%EOF

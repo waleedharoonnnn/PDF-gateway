@@ -29,6 +29,10 @@ _EXTRACTOR_ORDER = list(Extractor)
 _SEVERITY_RANK = {Severity.LOW: 0, Severity.MEDIUM: 1, Severity.HIGH: 2}
 
 
+def _rank(extractor: Extractor | None) -> int:
+    return len(_EXTRACTOR_ORDER) if extractor is None else _EXTRACTOR_ORDER.index(extractor)
+
+
 def finding_id(kind: DifferenceType, page_key: str, file_key: str) -> str:
     digest = hashlib.sha256(f"{kind}|{page_key}|{file_key}".encode()).hexdigest()
     return f"d-{digest[:12]}"
@@ -48,21 +52,23 @@ def _signals(
 
 
 def merge(diffs: list[RawDiff], static: dict[int, list[StaticFinding]]) -> list[Finding]:
-    groups: dict[tuple[DifferenceType, str, str], list[RawDiff]] = defaultdict(list)
+    groups: dict[tuple[DifferenceType, str, str, str], list[RawDiff]] = defaultdict(list)
     for d in diffs:
-        groups[(d.type, d.page_key, d.file_key)].append(d)
+        groups[(d.type, d.page_key, d.file_key, d.note)].append(d)
     findings: list[Finding] = []
-    for (kind, pkey, fkey), members in groups.items():
-        first = min(members, key=lambda d: (d.page, _EXTRACTOR_ORDER.index(d.extractor)))
+    for (kind, pkey, fkey, note), members in groups.items():
+        first = min(members, key=lambda d: (d.page, _rank(d.extractor)))
         pages = sorted({d.page for d in members})
         boxes = {
             p: PageBox(page=p, box=union([d.box for d in members if d.page == p])) for p in pages
         }
-        extractors = sorted({d.extractor for d in members}, key=_EXTRACTOR_ORDER.index)
+        extractors = sorted(
+            {d.extractor for d in members if d.extractor is not None}, key=_EXTRACTOR_ORDER.index
+        )
         severity = max((d.severity for d in members), key=_SEVERITY_RANK.__getitem__)
         findings.append(
             Finding(
-                id=finding_id(kind, pkey, fkey),
+                id=finding_id(kind, pkey, fkey + (f"|{note}" if note else "")),
                 type=kind,
                 severity=severity,
                 pages=pages,

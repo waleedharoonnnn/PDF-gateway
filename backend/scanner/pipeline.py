@@ -101,9 +101,10 @@ def _worker(conn: Connection, data: bytes, settings_dump: dict[str, Any]) -> Non
 
 
 def _page(docs: OpenDocuments, index: int, settings: ScannerSettings) -> PageResult:
-    from scanner.checks import check_page
+    from scanner.checks import check_page_with_images
     from scanner.extract import pdfium as pdfium_ex
     from scanner.extract import pypdf_ as pypdf_ex
+    from scanner.images import page_images
     from scanner.render import render_page
 
     number = index + 1
@@ -127,9 +128,11 @@ def _page(docs: OpenDocuments, index: int, settings: ScannerSettings) -> PageRes
             except Exception as exc:  # one extractor failing is recorded, not fatal
                 extractions.append(failed(number, extractor, exc))
         render, image = render_page(page, number, settings.render_dpi, settings.max_page_pixels)
-        findings, check_errors = check_page(
+        second, _ = render_page(page, number, settings.ocr_second_dpi, settings.max_page_pixels)
+        checks = check_page_with_images(
             page, number, geo, image, settings.render_dpi, settings, docs.pike
         )
+        images, image_errors = page_images(page, number, geo, settings)
     finally:
         page.close()
     return PageResult(
@@ -137,6 +140,10 @@ def _page(docs: OpenDocuments, index: int, settings: ScannerSettings) -> PageRes
         info=info,
         extractions=extractions,
         render=render,
-        static_findings=findings,
-        check_errors=check_errors,
+        render_second=second,
+        static_findings=checks.findings,
+        check_errors=checks.errors + image_errors,
+        image_boxes=checks.image_boxes,
+        images=images,
+        actual_texts=checks.actual_texts,
     )

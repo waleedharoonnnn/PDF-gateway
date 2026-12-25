@@ -75,5 +75,7 @@ def test_scan_json(capsys: pytest.CaptureFixture[str]) -> None:
     assert main(["scan", "--json", str(ATTACKS / "actualtext.pdf")]) == 3
     data = json.loads(capsys.readouterr().out)
     assert data["verdict"] == "needs_review"
-    assert data["findings"][0]["title"] == "A number changes from 100.00 to 900.00"
+    titles = [f["title"] for f in data["findings"]]
+    assert "A number changes from 100.00 to 900.00" in titles
+    assert "A hidden label changes the number from 100.00 to 900.00" in titles
     assert data["safe_text"][0]["page"] == 1

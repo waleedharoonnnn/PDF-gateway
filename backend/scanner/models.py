@@ -107,11 +107,57 @@ class RenderedPage(BaseModel):
     png: bytes = Field(repr=False, exclude=True)
 
 
+Affine = tuple[float, float, float, float, float, float]
+
+
+class ActualTextSpan(BaseModel):
+    """One ActualText value and where it applies on the page (gap 3).
+
+    ``text`` is None when the value could not be decoded, ``box`` None when it could
+    not be placed on the page. ``text`` is document content: never log it.
+    """
+
+    model_config = ConfigDict(frozen=True)
+
+    page: int = Field(ge=1)
+    text: str | None
+    box: BBox | None  # display frame
+    source: str  # "content", "form" or "struct"
+    objects: int = 1  # page objects the value covers (content and form only)
+
+
+class PageImage(BaseModel):
+    """An image object of the page, decoded at its stored resolution (gap 1 extension).
+
+    ``to_page`` maps a pixel (x, y) of ``png`` to display-frame points:
+    ``(a*x + c*y + e, b*x + d*y + f)``. The PNG is document content: never log it.
+    """
+
+    page: int = Field(ge=1)
+    index: int  # order of the image among the page's images
+    width_px: int
+    height_px: int
+    scaled: bool  # scaled down to ``max_image_ocr_pixels``
+    box: BBox  # where the image is drawn on the page (display frame)
+    to_page: Affine
+    png: bytes = Field(repr=False, exclude=True)
+
+
 class PageResult(BaseModel):
     page: int = Field(ge=1)
     info: PageInfo
     extractions: list[PageExtraction]
     render: RenderedPage
+    # Second resolution for the second OCR reading (``ocr_second_dpi``).
+    render_second: RenderedPage | None = None
+    # Boxes of the page's images (display frame). None when the page objects could not
+    # be read: then no text is treated as image text.
+    image_boxes: list[BBox] | None = None
+    # Gap 1 extension: images to OCR at their stored resolution. None when they could not
+    # be read (recorded as a check error, so the page needs review).
+    images: list[PageImage] | None = None
+    # Gap 3: every ActualText value. None when they could not be read (a check error).
+    actual_texts: list[ActualTextSpan] | None = None
     static_findings: list[StaticFinding] = Field(default_factory=list)
     check_errors: list[CheckError] = Field(default_factory=list)
 
@@ -163,7 +209,26 @@ class VerdictReason(StrEnum):
     CHECK_ERROR = "check_error"
     EXTRACTOR_ERROR = "extractor_error"
     COMPARE_LIMIT = "compare_limit"
+    HARD_TO_SEE_TEXT = "hard_to_see_text"
+    OCR_DISAGREEMENT = "ocr_disagreement"
+    NOT_CROSS_CHECKED = "not_cross_checked"
+    ACTUAL_TEXT_MISMATCH = "actual_text_mismatch"
+    ACTUALTEXT_UNCHECKED = "actualtext_unchecked"
     REJECTED = "rejected"
+
+
+class CrossCheck(StrEnum):
+    """Whether a page's visible text could be compared with the file's text."""
+
+    CHECKED = "checked"  # every word OCR read was compared with the file
+    PARTLY = "partly"  # some words are only in images, with no file text to compare
+    OCR_ONLY = "ocr_only"  # the file has no text for the page: a scan or image-only page
+    BLANK = "blank"  # no text on either side and no ink
+    UNSURE_BLANK = "unsure_blank"  # no words read, but the page has ink
+
+
+NOT_CROSS_CHECKED_NOTE = "Read by OCR only, not cross-checked."
+UNSURE_BLANK_NOTE = "Could not confirm the page is blank."
 
 
 class DifferenceType(StrEnum):
@@ -171,6 +236,9 @@ class DifferenceType(StrEnum):
     MISSING_TEXT = "missing_text"  # on the page, not in the file
     CHANGED_TEXT = "changed_text"
     CHANGED_ORDER = "changed_order"  # same characters or words, different order
+    HARD_TO_SEE_TEXT = "hard_to_see_text"  # readable by a program, easy for a person to miss
+    OCR_DISAGREEMENT = "ocr_disagreement"  # the two OCR readings differ in meaning
+    ACTUAL_TEXT_MISMATCH = "actual_text_mismatch"  # an ActualText value says something else
 
 
 class PageBox(BaseModel):
@@ -209,11 +277,23 @@ class PageSummary(BaseModel):
     extractor_errors: list[Extractor] = Field(default_factory=list)
     static_findings: list[StaticFinding] = Field(default_factory=list)
     check_errors: list[CheckError] = Field(default_factory=list)
+    cross_check: CrossCheck = CrossCheck.CHECKED
+    # Where the text that could not be cross-checked is (empty when the whole page is).
+    unchecked_boxes: list[BBox] = Field(default_factory=list)
+    note: str | None = None  # fixed text for pages that were not fully cross-checked
+    # ActualText values that could not be read or placed, so were not compared (gap 3).
+    actualtext_unchecked: int = 0
 
 
 class SafeTextPage(BaseModel):
     page: int = Field(ge=1)
-    text: str  # from OCR of the rendered page only, never from the PDF text layer
+    # From OCR of the rendered page only, never from the PDF text layer. Words the two OCR
+    # readings disagree on are written as "[uncertain: A | B]" and words a person may miss
+    # as "[hard to see: W]", so no reading is picked silently.
+    text: str
+    uncertain: int = 0  # number of "[uncertain: ...]" markers
+    hard_to_see: int = 0  # number of "[hard to see: ...]" markers
+    cross_checked: bool = True  # False when some of this text was read by OCR only
 
 
 class Rejection(BaseModel):

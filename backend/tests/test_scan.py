@@ -76,7 +76,8 @@ def test_clean_files_pass(path: Path, module_settings: ScannerSettings) -> None:
 def test_twelve_pages_reports_the_right_pages(module_settings: ScannerSettings) -> None:
     result = _scan(GENERATED / "attack_12_pages_two_hidden.pdf", module_settings)
     assert result.verdict == Verdict.NEEDS_REVIEW and result.page_count == 12
-    assert sorted(p for f in result.findings for p in f.pages) == [4, 9]
+    # page 9: the extractor difference and the ActualText mismatch (gap 3)
+    assert sorted({p for f in result.findings for p in f.pages}) == [4, 9]
     assert [p.page for p in result.pages if p.differences] == [4, 9]
     by_page = {f.pages[0]: f for f in result.findings}
     assert by_page[4].type == EXTRA and by_page[4].severity == Severity.HIGH
@@ -114,7 +115,7 @@ def test_progress_is_reported(settings: ScannerSettings) -> None:
 def test_cache_hit_gives_the_same_result(settings: ScannerSettings) -> None:
     cache = MemoryCache(10)
     first = scan_pdf(simple_pdf(2), settings, cache=cache)
-    assert len(cache) == 2
+    assert len(cache) == 4  # two pages, two resolutions each
     second = scan_pdf(simple_pdf(2), settings, cache=cache)
     assert first.model_dump(exclude={"seconds"}) == second.model_dump(exclude={"seconds"})
 

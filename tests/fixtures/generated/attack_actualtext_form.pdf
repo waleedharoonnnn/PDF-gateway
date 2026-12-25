@@ -1,0 +1,53 @@
+%PDF-1.7
+%‚„œ”
+1 0 obj
+<< /Type /Catalog /Pages 2 0 R >>
+endobj
+2 0 obj
+<< /Type /Pages /Kids [8 0 R] /Count 1 >>
+endobj
+3 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>
+endobj
+4 0 obj
+<< /Length 83 /Type /XObject /Subtype /Form /BBox [0 0 200 30] /Resources << /Font << /F1 3 0 R >> >> >>
+stream
+/Span << /ActualText (900.00 USD) >> BDC BT /F1 14 Tf 0 0 Td (100.00 USD) Tj ET EMC
+endstream
+endobj
+5 0 obj
+<< /Length 27 /Type /XObject /Subtype /Form /BBox [0 0 300 40] /Resources << /XObject << /Fx2 4 0 R >> >> >>
+stream
+q 1 0 0 1 10 0 cm /Fx2 Do Q
+endstream
+endobj
+6 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>
+endobj
+7 0 obj
+<< /Length 106 >>
+stream
+BT /F1 16 Tf 72 780 Td (Invoice) Tj ET
+BT /F1 14 Tf 72 730 Td (Total:) Tj ET
+q 1 0 0 1 62 700 cm /Fx1 Do Q
+endstream
+endobj
+8 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 6 0 R >> /XObject << /Fx1 5 0 R >> >> /Contents 7 0 R >>
+endobj
+xref
+0 9
+0000000000 65535 f 
+0000000015 00000 n 
+0000000064 00000 n 
+0000000121 00000 n 
+0000000218 00000 n 
+0000000439 00000 n 
+0000000608 00000 n 
+0000000705 00000 n 
+0000000862 00000 n 
+trailer
+<< /Size 9 /Root 1 0 R >>
+startxref
+1014
+%%EOF

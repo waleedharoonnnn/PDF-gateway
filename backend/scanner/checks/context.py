@@ -19,7 +19,7 @@ from PIL import Image, ImageChops, ImageStat
 from scanner.config import ScannerSettings
 from scanner.extract.common import PageGeometry
 from scanner.geometry import Rect, to_display
-from scanner.models import BBox
+from scanner.models import ActualTextSpan, BBox
 
 if TYPE_CHECKING:
     import pikepdf
@@ -81,6 +81,8 @@ class PageContext:
     shapes: list[Shape] = field(default_factory=list)
     pike_pdf: pikepdf.Pdf | None = None
     pike_page: pikepdf.Page | None = None
+    # Every ActualText value (gap 3). None when they could not be read.
+    actual_texts: list[ActualTextSpan] | None = None
 
     @property
     def scale(self) -> float:

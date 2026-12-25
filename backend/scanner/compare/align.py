@@ -29,11 +29,12 @@ from scanner.models import BBox, DifferenceType, Extractor, Severity
 class RawDiff:
     type: DifferenceType
     page: int
-    extractor: Extractor
+    extractor: Extractor | None  # None for differences that do not come from an extractor
     page_tokens: tuple[Token, ...]
     file_tokens: tuple[Token, ...]
     kinds: frozenset[Kind]
     whole_page: bool = False  # the file has no text at all for this page
+    note: str = ""  # detail for the title, e.g. "faint" or "tiny" for hard-to-see text
 
     @property
     def severity(self) -> Severity:
@@ -100,7 +101,7 @@ def _similarity(a: str, b: str) -> float:
 
 def compare_tokens(
     page: int,
-    extractor: Extractor,
+    extractor: Extractor | None,
     page_tokens: list[Token],
     file_tokens: list[Token],
     noise_min_similarity: float,

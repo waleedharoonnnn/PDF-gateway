@@ -21,10 +21,12 @@ from scanner.checks import (
     offpage,
     tiny,
 )
+from scanner.checks.actualtext_spans import NAME as SPANS
+from scanner.checks.actualtext_spans import collect_spans
 from scanner.checks.context import PageContext, build_context
 from scanner.config import ScannerSettings
 from scanner.extract.common import PageGeometry
-from scanner.models import CheckError, StaticFinding
+from scanner.models import ActualTextSpan, BBox, CheckError, StaticFinding
 
 if TYPE_CHECKING:
     import pikepdf
@@ -67,8 +69,40 @@ def check_page(
     settings: ScannerSettings,
     pike_pdf: pikepdf.Pdf | None,
 ) -> tuple[list[StaticFinding], list[CheckError]]:
+    out = check_page_with_images(page, number, geo, image, dpi, settings, pike_pdf)
+    return out.findings, out.errors
+
+
+@dataclass(frozen=True)
+class PageChecks:
+    findings: list[StaticFinding]
+    errors: list[CheckError]
+    image_boxes: list[BBox] | None  # None when the page objects could not be read
+    actual_texts: list[ActualTextSpan] | None  # None when they could not be read
+
+
+def check_page_with_images(
+    page: pypdfium2.PdfPage,
+    number: int,
+    geo: PageGeometry,
+    image: Image.Image,
+    dpi: int,
+    settings: ScannerSettings,
+    pike_pdf: pikepdf.Pdf | None,
+) -> PageChecks:
+    """The static checks, plus the page's image boxes and ActualText values."""
+    errors: list[CheckError] = []
+    spans: list[ActualTextSpan] | None = None
+    try:
+        spans = collect_spans(page, number, geo)
+    except Exception as exc:  # recorded: the actualtext check then fails too
+        errors.append(CheckError(page=number, check=SPANS, error=type(exc).__name__))
     try:
         ctx = build_context(page, number, geo, image, dpi, settings, pike_pdf)
     except Exception as exc:
-        return [], [CheckError(page=number, check=CONTEXT, error=type(exc).__name__)]
-    return run_checks(ctx)
+        errors.append(CheckError(page=number, check=CONTEXT, error=type(exc).__name__))
+        return PageChecks([], errors, None, spans)
+    ctx.actual_texts = spans
+    findings, check_errors = run_checks(ctx)
+    boxes = [s.box for s in ctx.shapes if s.kind == "image"]
+    return PageChecks(findings, errors + check_errors, boxes, spans)

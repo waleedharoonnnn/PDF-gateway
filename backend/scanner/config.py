@@ -38,6 +38,23 @@ class ScannerSettings(BaseSettings):
     ocr_cache_entries: int = Field(default=256, ge=0)  # pages kept in memory; 0 disables
     # Average word confidence (0-100) below which a page needs review.
     ocr_min_page_conf: float = Field(default=75.0, ge=0, le=100)
+    # Second OCR reading at another resolution (gap 1; see docs/verdicts.md for the choice).
+    # A meaningful difference between the two readings needs review.
+    ocr_second_dpi: int = Field(default=300, ge=50, le=600)
+    # OCR words (also text inside images) that a person may miss:
+    # word box height in points below this is too small to read,
+    ocr_min_word_height_pt: float = Field(default=3.0, gt=0)
+    # and WCAG contrast between the word's ink and its background below this is too faint.
+    ocr_word_min_contrast: float = Field(default=1.5, ge=1)
+    # Gap 1 extension: every image is also read at its stored resolution. Images smaller
+    # than this many pixels on each side (icons, bullets) are skipped,
+    image_ocr_min_side_px: int = Field(default=32, ge=1)
+    # and an image with more pixels than this is scaled down to it before OCR (never
+    # skipped). Images above ``max_page_pixels`` are not decoded and need review.
+    max_image_ocr_pixels: int = Field(default=12_000_000, ge=10_000)
+    # Gap 2: a page with no file text and no OCR words is blank only when at most this
+    # share of its pixels is ink; otherwise it may hold text OCR could not read.
+    blank_max_ink_fraction: float = Field(default=0.001, ge=0, le=1)
 
     # Comparison
     # Changed words this similar (0-1) are OCR noise, unless a protected word changed.

@@ -45,6 +45,7 @@ class Token:
     line: int
     box: BBox | None = None
     conf: float | None = None
+    src: tuple[int, ...] = ()  # indices of the input words (in reading order) it came from
 
 
 def normalize_text(text: str) -> str:
@@ -85,7 +86,14 @@ def _join_hyphenated(lines: list[list[Token]]) -> list[list[Token]]:
             conf = None
             if last.conf is not None and first.conf is not None:
                 conf = min(last.conf, first.conf)
-            cur[-1] = Token(text=text, key=key_of(text), line=last.line, box=box, conf=conf)
+            cur[-1] = Token(
+                text=text,
+                key=key_of(text),
+                line=last.line,
+                box=box,
+                conf=conf,
+                src=last.src + first.src,
+            )
             del nxt[0]
     return out
 
@@ -95,13 +103,15 @@ def tokens_from_lines(
 ) -> list[list[Token]]:
     """Build normalized tokens per line. Words that are only punctuation are dropped."""
     out: list[list[Token]] = []
+    index = 0
     for n, line in enumerate(lines):
         toks: list[Token] = []
         for raw, box, conf in line:
             for part in normalize_text(raw).split():
                 k = key_of(part)
                 if k:
-                    toks.append(Token(text=part, key=k, line=n, box=box, conf=conf))
+                    toks.append(Token(text=part, key=k, line=n, box=box, conf=conf, src=(index,)))
+            index += 1
         out.append(toks)
     joined = _join_hyphenated(out)
     return [[t for t in line if t.key] for line in joined]

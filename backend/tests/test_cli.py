@@ -15,6 +15,20 @@ def test_inspect_prints_both_extractions(capsys: pytest.CaptureFixture[str]) -> 
     assert "900.00 USD" in out and "100.00 USD" in out
 
 
+def test_inspect_prints_static_checks(capsys: pytest.CaptureFixture[str]) -> None:
+    assert main(["inspect", str(ATTACKS / "invisible_text.pdf")]) == 0
+    out = capsys.readouterr().out
+    assert "--- static checks (1 signal(s), 0 error(s))" in out
+    assert "[medium] invisible_text" in out and "render_mode=3" in out
+
+
+def test_inspect_json_includes_findings(capsys: pytest.CaptureFixture[str]) -> None:
+    assert main(["inspect", "--json", str(ATTACKS / "font_mapping.pdf")]) == 0
+    page = json.loads(capsys.readouterr().out)["pages"][0]
+    assert [f["type"] for f in page["static_findings"]] == ["font_map_mismatch"]
+    assert page["check_errors"] == []
+
+
 def test_inspect_json(capsys: pytest.CaptureFixture[str]) -> None:
     assert main(["inspect", "--json", str(GENERATED / "clean_12_pages.pdf")]) == 0
     data = json.loads(capsys.readouterr().out)

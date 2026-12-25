@@ -38,6 +38,7 @@ class Page:
     size: tuple[float, float] = A4
     extra: str = ""  # e.g. "/Rotate 90 /CropBox [...]"
     fonts: dict[str, str] = field(default_factory=lambda: {"F1": "Helvetica"})
+    resources: str = ""  # extra resource entries, e.g. "/XObject << /Im1 @img >>"
 
     @classmethod
     def text_lines(
@@ -51,7 +52,9 @@ class Page:
         return cls(content="\n".join(ops), size=size, extra=extra)
 
 
-def build_pdf(pages: list[Page], objects: dict[str, bytes] | None = None) -> bytes:
+def build_pdf(
+    pages: list[Page], objects: dict[str, bytes] | None = None, catalog_extra: str = ""
+) -> bytes:
     """Serialize pages into a complete PDF with a valid xref table."""
     bodies: list[bytes] = []
 
@@ -65,6 +68,16 @@ def build_pdf(pages: list[Page], objects: dict[str, bytes] | None = None) -> byt
 
     def refs(text: str) -> str:
         return re.sub(r"@(\w+)", lambda m: f"{named[m.group(1)]} 0 R", text)
+
+    # Extra objects may reference each other too. Only known names are replaced, so
+    # binary data (images) that happens to contain "@" is left alone; stream bodies are
+    # resolved in their dictionary only, before the "stream" keyword.
+    pattern = re.compile(rb"@(" + b"|".join(re.escape(n.encode()) for n in named) + rb")\b")
+    for obj_id in named.values():
+        body = bodies[obj_id - 1]
+        head, sep, tail = body.partition(b"stream\n")
+        head = pattern.sub(lambda m: f"{named[m.group(1).decode()]} 0 R".encode(), head)
+        bodies[obj_id - 1] = head + sep + tail  # /Length counts stream data only: unchanged
 
     font_ids: dict[str, int] = {}
     kids: list[int] = []
@@ -81,15 +94,18 @@ def build_pdf(pages: list[Page], objects: dict[str, bytes] | None = None) -> byt
                 font_ids[spec] = add(body.encode("latin-1"))
             font_refs.append(f"/{name} {font_ids[spec]} 0 R")
         content_id = add(stream(refs(page.content)))
+        extra_res = f"{refs(page.resources)} " if page.resources else ""
         w, h = page.size
         kids.append(
             add(
                 f"<< /Type /Page /Parent {pages_obj} 0 R /MediaBox [0 0 {w:g} {h:g}] "
-                f"/Resources << /Font << {' '.join(font_refs)} >> >> "
+                f"/Resources << /Font << {' '.join(font_refs)} >> {extra_res}>> "
                 f"/Contents {content_id} 0 R {refs(page.extra)}>>".encode()
             )
         )
-    bodies[catalog - 1] = f"<< /Type /Catalog /Pages {pages_obj} 0 R >>".encode()
+    bodies[catalog - 1] = (
+        f"<< /Type /Catalog /Pages {pages_obj} 0 R {refs(catalog_extra)}>>".encode()
+    )
     kid_refs = " ".join(f"{k} 0 R" for k in kids)
     bodies[pages_obj - 1] = f"<< /Type /Pages /Kids [{kid_refs}] /Count {len(kids)} >>".encode()
 
@@ -149,3 +165,25 @@ def font_mapping_pdf(shown: str, said: str, label: str = "Status:") -> bytes:
     page = Page(content=content, fonts={"F1": "Helvetica", "F3": font})
     cmap = tounicode_cmap(dict(zip(codes, said, strict=True)))
     return build_pdf([page], {"cmap": stream(cmap)})
+
+
+def gray_image(width: int, height: int, value: int = 255) -> bytes:
+    """An uncompressed 8-bit gray image XObject filled with one value."""
+    return stream(
+        bytes([value]) * (width * height),
+        f"/Type /XObject /Subtype /Image /Width {width} /Height {height} "
+        "/ColorSpace /DeviceGray /BitsPerComponent 8 ",
+    )
+
+
+def form_xobject(content: str, bbox: tuple[float, float, float, float], fonts: str = "") -> bytes:
+    """A Form XObject. ``fonts`` is a raw font resource body such as ``/F1 @helv``."""
+    x0, y0, x1, y1 = bbox
+    return stream(
+        content,
+        f"/Type /XObject /Subtype /Form /BBox [{x0:g} {y0:g} {x1:g} {y1:g}] "
+        f"/Resources << /Font << {fonts} >> >> ",
+    )
+
+
+HELVETICA = b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>"

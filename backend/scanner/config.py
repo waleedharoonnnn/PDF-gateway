@@ -26,6 +26,25 @@ class ScannerSettings(BaseSettings):
     worker_limits_required: bool = True
     tesseract_cmd: str | None = None
 
+    # Static check thresholds (batch 2; see docs/static-checks.md).
+    # Effective font size in points below which text counts as tiny.
+    tiny_text_pt: float = Field(default=4.0, gt=0)
+    # Share of a text box outside the crop box that counts as off-page.
+    offpage_min_fraction: float = Field(default=0.5, gt=0, le=1)
+    # WCAG contrast ratio between text color and the rendered background (1 = identical).
+    min_contrast_ratio: float = Field(default=1.5, ge=1)
+    # A pixel is "ink" when a color channel differs from the box background by this much.
+    ink_delta: int = Field(default=48, ge=1, le=255)
+    # Share of ink pixels in a text box below which nothing visible was drawn there.
+    min_ink_fraction: float = Field(default=0.01, ge=0, lt=1)
+    # Fill opacity (0-1) at or below which text counts as transparent.
+    transparent_max_alpha: float = Field(default=0.1, ge=0, lt=1)
+    # A later shape covers text when it is at least this opaque and covers this share.
+    cover_min_alpha: float = Field(default=0.9, gt=0, le=1)
+    cover_min_fraction: float = Field(default=0.9, gt=0, le=1)
+    # Image share of the page above which invisible text is treated as a scan's OCR layer.
+    ocr_layer_min_image_fraction: float = Field(default=0.8, gt=0, le=1)
+
     @property
     def max_file_bytes(self) -> int:
         return int(self.max_file_mb * 1024 * 1024)

@@ -15,6 +15,7 @@ from scanner.config import ScannerSettings
 from scanner.errors import IntakeError, RejectCode
 
 if TYPE_CHECKING:
+    import pikepdf
     import pypdf
     import pypdfium2
 
@@ -37,10 +38,17 @@ class OpenDocuments:
     pdfium: pypdfium2.PdfDocument
     pypdf: pypdf.PdfReader
     page_count: int
+    # pikepdf (qpdf) reads the object structure for the layer and font checks. When only
+    # pikepdf fails, those checks record an error (the file needs review) instead of the
+    # whole file being blocked.
+    pike: pikepdf.Pdf | None = None
 
     def close(self) -> None:
         with contextlib.suppress(Exception):  # closing must never hide the real result
             self.pdfium.close()
+        if self.pike is not None:
+            with contextlib.suppress(Exception):
+                self.pike.close()
 
 
 def open_documents(data: bytes, settings: ScannerSettings) -> OpenDocuments:
@@ -91,4 +99,21 @@ def open_documents(data: bytes, settings: ScannerSettings) -> OpenDocuments:
         # Parsers seeing different pages is itself a sign of a malformed or crafted file.
         doc.close()
         raise IntakeError(RejectCode.CORRUPTED, "PDF readers disagree on the number of pages.")
-    return OpenDocuments(pdfium=doc, pypdf=reader, page_count=count)
+    return OpenDocuments(pdfium=doc, pypdf=reader, page_count=count, pike=_open_pike(data, count))
+
+
+def _open_pike(data: bytes, page_count: int) -> pikepdf.Pdf | None:
+    import pikepdf
+
+    try:
+        pdf = pikepdf.open(io.BytesIO(data))
+    except Exception:
+        return None
+    try:
+        if len(pdf.pages) != page_count:  # a third opinion that disagrees: do not trust it
+            pdf.close()
+            return None
+    except Exception:
+        pdf.close()
+        return None
+    return pdf

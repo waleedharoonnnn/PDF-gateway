@@ -20,7 +20,7 @@ from scanner.models import Extractor, InspectResult, PageExtraction, PageInfo, P
 from scanner.sandbox import run_worker
 
 # Parser libraries can quote document bytes in their log and warning messages.
-_PARSER_LOGGERS = ("pypdf", "pypdfium2")
+_PARSER_LOGGERS = ("pypdf", "pypdfium2", "pikepdf")
 
 
 def silence_parsers() -> None:
@@ -101,6 +101,7 @@ def _worker(conn: Connection, data: bytes, settings_dump: dict[str, Any]) -> Non
 
 
 def _page(docs: OpenDocuments, index: int, settings: ScannerSettings) -> PageResult:
+    from scanner.checks import check_page
     from scanner.extract import pdfium as pdfium_ex
     from scanner.extract import pypdf_ as pypdf_ex
     from scanner.render import render_page
@@ -125,7 +126,17 @@ def _page(docs: OpenDocuments, index: int, settings: ScannerSettings) -> PageRes
                 extractions.append(run())
             except Exception as exc:  # one extractor failing is recorded, not fatal
                 extractions.append(failed(number, extractor, exc))
-        render = render_page(page, number, settings.render_dpi, settings.max_page_pixels)
+        render, image = render_page(page, number, settings.render_dpi, settings.max_page_pixels)
+        findings, check_errors = check_page(
+            page, number, geo, image, settings.render_dpi, settings, docs.pike
+        )
     finally:
         page.close()
-    return PageResult(page=number, info=info, extractions=extractions, render=render)
+    return PageResult(
+        page=number,
+        info=info,
+        extractions=extractions,
+        render=render,
+        static_findings=findings,
+        check_errors=check_errors,
+    )

@@ -1,5 +1,7 @@
 """Command line: ``python -m scanner inspect <file> [--json] [--save-pages DIR]``.
 
+Prints both extractions and the static check signals for every page.
+
 Exit codes: 0 read, 2 rejected (reason printed), 1 unexpected error.
 Output goes to the terminal of the person running it; nothing is logged.
 """
@@ -12,7 +14,7 @@ import sys
 from pathlib import Path
 
 from scanner.errors import IntakeError
-from scanner.models import InspectResult
+from scanner.models import InspectResult, PageResult
 from scanner.pipeline import inspect_file
 
 
@@ -34,6 +36,19 @@ def _print_text(result: InspectResult) -> None:
             print(f"--- {ex.extractor} ({words}){status}")
             for line in ex.text.splitlines() or ["(no text)"]:
                 print(f"    {line}")
+        _print_checks(page)
+
+
+def _print_checks(page: PageResult) -> None:
+    found, errors = page.static_findings, page.check_errors
+    print(f"--- static checks ({len(found)} signal(s), {len(errors)} error(s))")
+    for f in found:
+        where = "" if f.box is None else f" at ({f.box.x0:.0f}, {f.box.y0:.0f})"
+        details = ", ".join(f"{k}={v}" for k, v in f.evidence.items())
+        text = f" {f.text[:60]!r}" if f.text else ""
+        print(f"    [{f.severity}] {f.type}{where}{text}  {details}")
+    for e in errors:
+        print(f"    [error] check {e.check} could not run ({e.error})")
 
 
 def _save_pages(result: InspectResult, folder: Path) -> None:

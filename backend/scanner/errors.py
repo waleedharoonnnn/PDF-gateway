@@ -12,6 +12,8 @@ class RejectCode(StrEnum):
     PAGE_TOO_LARGE = "page_too_large"
     RENDER_FAILED = "render_failed"
     TIMEOUT = "timeout"
+    MEMORY_LIMIT = "memory_limit"
+    CPU_LIMIT = "cpu_limit"
     WORKER_CRASHED = "worker_crashed"
     INTERNAL_ERROR = "internal_error"
 

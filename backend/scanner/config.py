@@ -18,6 +18,12 @@ class ScannerSettings(BaseSettings):
     max_page_pixels: int = Field(default=40_000_000, gt=0)
     page_timeout_s: float = Field(default=20.0, gt=0)
     base_timeout_s: float = Field(default=15.0, gt=0)
+    # Limits for the parsing worker process (see scanner/limits.py). The CPU limit is a
+    # backstop behind the wall-clock limits above; it covers the whole worker run.
+    worker_memory_mb: int = Field(default=1024, ge=64)
+    worker_cpu_seconds: int = Field(default=120, ge=1)
+    # Refuse to parse when limits cannot be applied (always true in production).
+    worker_limits_required: bool = True
     tesseract_cmd: str | None = None
 
     @property

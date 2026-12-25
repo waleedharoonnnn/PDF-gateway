@@ -12,7 +12,6 @@ from pydantic import BaseModel, ConfigDict, Field
 
 class Extractor(StrEnum):
     PDFIUM = "pypdfium2"
-    PDFPLUMBER = "pdfplumber"
     PYPDF = "pypdf"
 
 

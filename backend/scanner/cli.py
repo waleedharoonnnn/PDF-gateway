@@ -46,7 +46,7 @@ def _save_pages(result: InspectResult, folder: Path) -> None:
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="python -m scanner")
     sub = parser.add_subparsers(dest="command", required=True)
-    ins = sub.add_parser("inspect", help="extract text three ways and render every page")
+    ins = sub.add_parser("inspect", help="extract text with both extractors and render every page")
     ins.add_argument("file", type=Path)
     ins.add_argument("--json", action="store_true", help="print JSON (page images excluded)")
     ins.add_argument("--save-pages", type=Path, metavar="DIR", help="write page PNGs here")

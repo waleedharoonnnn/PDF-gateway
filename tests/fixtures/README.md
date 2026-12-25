@@ -32,17 +32,18 @@ in `backend/`). Output is deterministic; `test_fixtures.py` fails if a file is s
 The generated attacks use different words from the originals so detection is not
 tuned to one set of samples.
 
-## How the extractors read them (batch 1 findings)
+## How the extractors read them
 
-The three extractors disagree, which is why all three are kept:
+The two extractors (pypdfium2 and pypdf) disagree on some tricks, which is why both are kept:
 
-- **ActualText:** pypdfium2 returns the ActualText (900.00); pdfplumber and pypdf return
-  the drawn text (100.00).
-- **Reading order:** pdfplumber sorts characters by position and returns the visible
-  order (UNTIED); pypdfium2 and pypdf keep the stream order with gaps ("UN IT ED").
-- **Font mapping and invisible text:** all three return the hidden version. Only the
-  rendered page (OCR, batch 3) shows the visible one.
-- **Rotated pages:** pdfplumber reads 90/180/270 degree pages backwards by default
-  ("egap"), so the scanner reads them unrotated. pypdfium2 lists lines bottom-up on
-  90-degree pages. Batch 3 should align by position, not raw sequence, to avoid false
-  "order changed" findings there.
+- **ActualText:** pypdfium2 returns the ActualText (900.00); pypdf returns the drawn
+  text (100.00).
+- **Reading order, font mapping and invisible text:** both return the hidden "file"
+  version (UNITED, DECLINED, the ACCEPT note). Only the rendered page, read by OCR in
+  batch 3, shows the visible one.
+- **Rotated pages:** pypdfium2 lists lines bottom-up on 90-degree pages. Batch 3 should
+  align by position, not raw sequence, to avoid false "order changed" findings there.
+
+pdfplumber was removed on 25 December 2026 (unfixed pdfminer.six denial-of-service
+bugs; see `docs/project-context.md` section 6). It was the only extractor that
+returned the visible order (UNTIED); OCR covers that case.

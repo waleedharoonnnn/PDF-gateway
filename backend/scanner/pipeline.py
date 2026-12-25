@@ -15,11 +15,12 @@ from scanner.config import ScannerSettings, get_settings
 from scanner.errors import IntakeError, RejectCode
 from scanner.extract import PageGeometry, failed
 from scanner.intake import OpenDocuments, check_bytes, open_documents
+from scanner.limits import apply_limits
 from scanner.models import Extractor, InspectResult, PageExtraction, PageInfo, PageResult
 from scanner.sandbox import run_worker
 
 # Parser libraries can quote document bytes in their log and warning messages.
-_PARSER_LOGGERS = ("pdfminer", "pdfplumber", "pypdf", "pypdfium2")
+_PARSER_LOGGERS = ("pypdf", "pypdfium2")
 
 
 def silence_parsers() -> None:
@@ -65,9 +66,16 @@ def inspect_file(path: Path, settings: ScannerSettings | None = None) -> Inspect
 
 def _worker(conn: Connection, data: bytes, settings_dump: dict[str, Any]) -> None:
     """Child-process entry point. Never raises: every outcome is sent over ``conn``."""
-    silence_parsers()
     try:
         settings = ScannerSettings(**settings_dump)
+        try:
+            apply_limits(settings.worker_memory_mb, settings.worker_cpu_seconds)
+        except Exception:
+            if settings.worker_limits_required:
+                raise IntakeError(
+                    RejectCode.INTERNAL_ERROR, "Safety limits for the reader could not be applied."
+                ) from None
+        silence_parsers()
         docs = open_documents(data, settings)
         try:
             conn.send(("meta", docs.page_count))
@@ -78,6 +86,14 @@ def _worker(conn: Connection, data: bytes, settings_dump: dict[str, Any]) -> Non
         conn.send(("done",))
     except IntakeError as exc:
         conn.send(("error", exc))
+    except MemoryError:
+        # Raised when the memory limit stops an allocation.
+        conn.send(
+            (
+                "error",
+                IntakeError(RejectCode.MEMORY_LIMIT, "Reading the file used too much memory."),
+            )
+        )
     except Exception:
         conn.send(("error", IntakeError(RejectCode.INTERNAL_ERROR, "The file could not be read.")))
     finally:
@@ -86,7 +102,6 @@ def _worker(conn: Connection, data: bytes, settings_dump: dict[str, Any]) -> Non
 
 def _page(docs: OpenDocuments, index: int, settings: ScannerSettings) -> PageResult:
     from scanner.extract import pdfium as pdfium_ex
-    from scanner.extract import plumber as plumber_ex
     from scanner.extract import pypdf_ as pypdf_ex
     from scanner.render import render_page
 
@@ -103,10 +118,6 @@ def _page(docs: OpenDocuments, index: int, settings: ScannerSettings) -> PageRes
         extractions: list[PageExtraction] = []
         runners: tuple[tuple[Extractor, Callable[[], PageExtraction]], ...] = (
             (Extractor.PDFIUM, lambda: pdfium_ex.extract_page(page, number, geo)),
-            (
-                Extractor.PDFPLUMBER,
-                lambda: plumber_ex.extract_page(docs.plumber, index, number, geo),
-            ),
             (Extractor.PYPDF, lambda: pypdf_ex.extract_page(docs.pypdf.pages[index], number)),
         )
         for extractor, run in runners:

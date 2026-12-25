@@ -1,4 +1,4 @@
-"""Intake: cheap byte checks before any parsing, then opening the file with all three parsers.
+"""Intake: cheap byte checks before any parsing, then opening the file with both parsers.
 
 ``check_bytes`` runs in the calling process and never parses the file.
 ``open_documents`` parses it and must only run inside the sandbox worker.
@@ -15,7 +15,6 @@ from scanner.config import ScannerSettings
 from scanner.errors import IntakeError, RejectCode
 
 if TYPE_CHECKING:
-    import pdfplumber.pdf
     import pypdf
     import pypdfium2
 
@@ -37,17 +36,14 @@ def check_bytes(data: bytes, settings: ScannerSettings) -> None:
 class OpenDocuments:
     pdfium: pypdfium2.PdfDocument
     pypdf: pypdf.PdfReader
-    plumber: pdfplumber.pdf.PDF
     page_count: int
 
     def close(self) -> None:
-        for close in (self.plumber.close, self.pdfium.close):
-            with contextlib.suppress(Exception):  # closing must never hide the real result
-                close()
+        with contextlib.suppress(Exception):  # closing must never hide the real result
+            self.pdfium.close()
 
 
 def open_documents(data: bytes, settings: ScannerSettings) -> OpenDocuments:
-    import pdfplumber
     import pypdf
     import pypdfium2 as pdfium
 
@@ -58,15 +54,21 @@ def open_documents(data: bytes, settings: ScannerSettings) -> OpenDocuments:
             raise IntakeError(RejectCode.ENCRYPTED, "The file is password protected.") from None
         raise IntakeError(RejectCode.CORRUPTED, "The file is damaged and cannot be read.") from None
 
+    # -1 means no security handler. Anything else is encrypted, including
+    # owner-password-only files that open without a password: their restrictions mean the
+    # file was not meant to be freely read, and we fail closed. Checked with pdfium before
+    # pypdf, because pypdf cannot open AES-encrypted files without the cryptography package.
+    if pdfium.raw.FPDF_GetSecurityHandlerRevision(doc.raw) != -1:
+        doc.close()
+        raise IntakeError(RejectCode.ENCRYPTED, "The file is encrypted.")
+
     try:
         reader = pypdf.PdfReader(io.BytesIO(data), strict=False)
         encrypted = reader.is_encrypted
     except Exception:
         doc.close()
         raise IntakeError(RejectCode.CORRUPTED, "The file is damaged and cannot be read.") from None
-    if encrypted:
-        # Includes owner-password-only files that open without a password: their
-        # restrictions mean the file was not meant to be freely read, and we fail closed.
+    if encrypted:  # second opinion, in case pdfium missed it
         doc.close()
         raise IntakeError(RejectCode.ENCRYPTED, "The file is encrypted.")
 
@@ -81,15 +83,12 @@ def open_documents(data: bytes, settings: ScannerSettings) -> OpenDocuments:
         )
 
     try:
-        plumber = pdfplumber.open(io.BytesIO(data))
-        plumber_count = len(plumber.pages)
         pypdf_count = len(reader.pages)
     except Exception:
         doc.close()
         raise IntakeError(RejectCode.CORRUPTED, "The file is damaged and cannot be read.") from None
-    if not count == plumber_count == pypdf_count:
+    if count != pypdf_count:
         # Parsers seeing different pages is itself a sign of a malformed or crafted file.
-        plumber.close()
         doc.close()
         raise IntakeError(RejectCode.CORRUPTED, "PDF readers disagree on the number of pages.")
-    return OpenDocuments(pdfium=doc, pypdf=reader, plumber=plumber, page_count=count)
+    return OpenDocuments(pdfium=doc, pypdf=reader, page_count=count)

@@ -7,10 +7,10 @@ from scanner.cli import main
 from tests.conftest import ATTACKS, GENERATED
 
 
-def test_inspect_prints_three_extractions(capsys: pytest.CaptureFixture[str]) -> None:
+def test_inspect_prints_both_extractions(capsys: pytest.CaptureFixture[str]) -> None:
     assert main(["inspect", str(ATTACKS / "actualtext.pdf")]) == 0
     out = capsys.readouterr().out
-    for name in ("pypdfium2", "pdfplumber", "pypdf"):
+    for name in ("pypdfium2", "pypdf"):
         assert f"--- {name}" in out
     assert "900.00 USD" in out and "100.00 USD" in out
 

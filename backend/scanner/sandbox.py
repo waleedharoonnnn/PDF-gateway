@@ -19,6 +19,7 @@ from multiprocessing.connection import wait as wait_for
 from typing import Any
 
 from scanner.errors import IntakeError, RejectCode
+from scanner.limits import CPU_LIMIT_EXIT_CODES
 
 _CTX = mp.get_context("spawn")  # no fork: a fresh interpreter shares no state with the caller
 
@@ -52,9 +53,14 @@ def run_worker(
             if not ready:
                 continue
             if receiver not in ready and not receiver.poll():
-                # The process ended without a reply (crashed during start-up or killed).
-                raise IntakeError(RejectCode.WORKER_CRASHED, "The reader stopped unexpectedly.")
-            msg = _receive(receiver)
+                # The process ended without a reply: crashed, or stopped by a CPU limit.
+                raise _ended(proc)
+            try:
+                msg = _receive(receiver)
+            except IntakeError as exc:
+                if exc.code == RejectCode.WORKER_CRASHED:
+                    raise _ended(proc) from None
+                raise
             last = time.monotonic()
             kind = msg[0]
             if kind == "meta":
@@ -76,6 +82,13 @@ def run_worker(
         if proc.is_alive():
             proc.kill()
         proc.join(timeout=5)
+
+
+def _ended(proc: Any) -> IntakeError:
+    proc.join(timeout=2)
+    if proc.exitcode in CPU_LIMIT_EXIT_CODES:
+        return IntakeError(RejectCode.CPU_LIMIT, "Reading the file used too much processing time.")
+    return IntakeError(RejectCode.WORKER_CRASHED, "The reader stopped unexpectedly.")
 
 
 def _receive(receiver: Any) -> tuple[Any, ...]:  # Connection or PipeConnection (Windows)

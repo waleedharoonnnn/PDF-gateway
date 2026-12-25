@@ -26,6 +26,7 @@ packages = ["scanner", "app"]
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 addopts = "-ra --strict-markers"
+markers = ["tesseract: needs the Tesseract OCR program (skipped with a reason when missing)"]
 
 [tool.ruff]
 line-length = 100

@@ -125,3 +125,124 @@ class InspectResult(BaseModel):
     size_bytes: int
     page_count: int
     pages: list[PageResult]
+
+
+# --- Batch 3: OCR, comparison, verdict -----------------------------------------------
+
+
+class OcrWord(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
+    text: str
+    bbox: BBox  # points, display frame (same as extractor word boxes)
+    conf: float  # 0-100, from Tesseract
+    line: int  # line number on the page, in Tesseract's reading order
+
+
+class PageOcr(BaseModel):
+    page: int = Field(ge=1)
+    words: list[OcrWord]
+    engine: str  # Tesseract version and settings, part of the cache key
+
+    @property
+    def mean_conf(self) -> float | None:
+        if not self.words:
+            return None
+        return sum(w.conf for w in self.words) / len(self.words)
+
+
+class Verdict(StrEnum):
+    PASSED = "passed"
+    NEEDS_REVIEW = "needs_review"
+    BLOCKED = "blocked"
+
+
+class VerdictReason(StrEnum):
+    DIFFERENCES = "differences"
+    LOW_OCR_CONFIDENCE = "low_ocr_confidence"
+    CHECK_ERROR = "check_error"
+    EXTRACTOR_ERROR = "extractor_error"
+    COMPARE_LIMIT = "compare_limit"
+    REJECTED = "rejected"
+
+
+class DifferenceType(StrEnum):
+    EXTRA_TEXT = "extra_text"  # in the file, not on the page
+    MISSING_TEXT = "missing_text"  # on the page, not in the file
+    CHANGED_TEXT = "changed_text"
+    CHANGED_ORDER = "changed_order"  # same characters or words, different order
+
+
+class PageBox(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
+    page: int = Field(ge=1)
+    box: BBox | None
+
+
+class Finding(BaseModel):
+    """One difference between the page and the file, merged across extractors and pages.
+
+    ``page_text``, ``file_text``, ``title`` and ``explanation`` quote document content:
+    they belong in the report and must never be logged.
+    """
+
+    id: str
+    type: DifferenceType
+    severity: Severity
+    pages: list[int]
+    boxes: list[PageBox]
+    page_text: str
+    file_text: str
+    extractors: list[Extractor]
+    title: str
+    explanation: str
+    signals: list[FindingType] = Field(default_factory=list)  # overlapping static signals
+
+
+class PageSummary(BaseModel):
+    page: int = Field(ge=1)
+    differences: int
+    ocr_mean_conf: float | None
+    low_confidence: bool
+    compare_limit: bool = False
+    extractor_errors: list[Extractor] = Field(default_factory=list)
+    static_findings: list[StaticFinding] = Field(default_factory=list)
+    check_errors: list[CheckError] = Field(default_factory=list)
+
+
+class SafeTextPage(BaseModel):
+    page: int = Field(ge=1)
+    text: str  # from OCR of the rendered page only, never from the PDF text layer
+
+
+class Rejection(BaseModel):
+    code: str
+    message: str  # fixed text, never document content
+
+
+class ScanStep(StrEnum):
+    READING = "reading"
+    OCR = "ocr"
+    COMPARING = "comparing"
+    DONE = "done"
+
+
+class Progress(BaseModel):
+    step: ScanStep
+    done: int
+    total: int
+
+
+class ScanResult(BaseModel):
+    scanner_version: str
+    sha256: str
+    size_bytes: int
+    page_count: int
+    verdict: Verdict
+    reasons: list[VerdictReason]
+    rejected: Rejection | None = None
+    findings: list[Finding] = Field(default_factory=list)
+    pages: list[PageSummary] = Field(default_factory=list)
+    safe_text: list[SafeTextPage] = Field(default_factory=list)
+    seconds: float = 0.0

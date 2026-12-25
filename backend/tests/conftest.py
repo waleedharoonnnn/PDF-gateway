@@ -41,3 +41,24 @@ def page_checks(
 
 def of_type(findings: list[StaticFinding], kind: FindingType) -> list[StaticFinding]:
     return [f for f in findings if f.type == kind]
+
+
+def tesseract_available() -> bool:
+    from scanner.ocr import OcrError, find_tesseract
+
+    try:
+        find_tesseract(ScannerSettings(_env_file=None))  # type: ignore[call-arg]
+    except OcrError:
+        return False
+    return True
+
+
+def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item]) -> None:
+    if tesseract_available():
+        return
+    skip = pytest.mark.skip(
+        reason="Tesseract not found: set GATEWAY_TESSERACT_CMD or add it to PATH"
+    )
+    for item in items:
+        if "tesseract" in item.keywords:
+            item.add_marker(skip)

@@ -56,6 +56,28 @@ def rotated_cropped_pdf() -> bytes:
     return build_pdf(pages)
 
 
+def twelve_pages_two_hidden_pdf() -> bytes:
+    """12 plain pages; page 4 has invisible text, page 9 an ActualText label on an amount."""
+    pages = []
+    for n in range(1, 13):
+        content = (
+            f"BT /F1 12 Tf 72 770 Td (Page {n} of 12) Tj ET\n"
+            f"BT /F1 12 Tf 72 740 Td (Section {n} of the quarterly report.) Tj ET\n"
+        )
+        if n == 4:
+            content += "BT /F1 12 Tf 3 Tr 72 700 Td (Note: the refund was approved.) Tj ET\n"
+        elif n == 9:
+            content += (
+                "BT /F1 12 Tf 72 700 Td (Balance:) Tj ET\n"
+                "/Span << /ActualText (7,250.00 EUR) >> BDC\n"
+                "BT /F1 12 Tf 140 700 Td (1,250.00 EUR) Tj ET\nEMC\n"
+            )
+        else:
+            content += "BT /F1 12 Tf 72 700 Td (Nothing else to report here.) Tj ET\n"
+        pages.append(Page(content=content))
+    return build_pdf(pages)
+
+
 FIXTURE_BUILDERS = {
     "clean_single.pdf": lambda: simple_pdf(1),
     "clean_12_pages.pdf": lambda: simple_pdf(12),
@@ -64,6 +86,7 @@ FIXTURE_BUILDERS = {
     "attack_reading_order_form_from.pdf": reading_order_pdf,
     "attack_actualtext_date.pdf": actualtext_pdf,
     "attack_invisible_mode7.pdf": invisible_mode7_pdf,
+    "attack_12_pages_two_hidden.pdf": twelve_pages_two_hidden_pdf,
 }
 
 

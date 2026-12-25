@@ -1,5 +1,6 @@
 """Scanner settings, read from environment variables (prefix ``GATEWAY_``) or a .env file."""
 
+import os
 from functools import lru_cache
 
 from pydantic import Field
@@ -24,7 +25,27 @@ class ScannerSettings(BaseSettings):
     worker_cpu_seconds: int = Field(default=120, ge=1)
     # Refuse to parse when limits cannot be applied (always true in production).
     worker_limits_required: bool = True
+    # Path to tesseract. When unset: PATH, then the standard install folder (see ocr.py).
+    # An explicit path that does not work is an error; there is no silent fallback.
     tesseract_cmd: str | None = None
+
+    # OCR (batch 3; see docs/verdicts.md)
+    ocr_lang: str = Field(default="eng", pattern=r"^[A-Za-z0-9_]+(\+[A-Za-z0-9_]+)*$")
+    ocr_psm: int = Field(default=3, ge=0, le=13)
+    ocr_timeout_s: float = Field(default=60.0, gt=0)  # per page
+    # Parallel OCR processes. None: CPU cores minus one, between 1 and 4.
+    ocr_workers: int | None = Field(default=None, ge=1, le=16)
+    ocr_cache_entries: int = Field(default=256, ge=0)  # pages kept in memory; 0 disables
+    # Average word confidence (0-100) below which a page needs review.
+    ocr_min_page_conf: float = Field(default=75.0, ge=0, le=100)
+
+    # Comparison
+    # Changed words this similar (0-1) are OCR noise, unless a protected word changed.
+    ocr_noise_min_similarity: float = Field(default=0.8, ge=0, le=1)
+    # Score (0-100) for a file line to be matched to an OCR line.
+    line_match_min_score: float = Field(default=50.0, ge=0, le=100)
+    # Words per page and side above which a page is not compared (it then needs review).
+    max_compare_tokens: int = Field(default=5000, ge=10)
 
     # Static check thresholds (batch 2; see docs/static-checks.md).
     # Effective font size in points below which text counts as tiny.
@@ -48,6 +69,12 @@ class ScannerSettings(BaseSettings):
     @property
     def max_file_bytes(self) -> int:
         return int(self.max_file_mb * 1024 * 1024)
+
+    @property
+    def effective_ocr_workers(self) -> int:
+        if self.ocr_workers is not None:
+            return self.ocr_workers
+        return max(1, min(4, (os.cpu_count() or 2) - 1))
 
     def total_timeout_s(self, pages: int) -> float:
         """Total time limit: grows with page count so normal long files are not cut off."""

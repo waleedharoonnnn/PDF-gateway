@@ -54,3 +54,26 @@ def test_rejected_file_exits_2(tmp_path: Path, capsys: pytest.CaptureFixture[str
 
 def test_missing_file_exits_2(tmp_path: Path) -> None:
     assert main(["inspect", str(tmp_path / "missing.pdf")]) == 2
+
+
+@pytest.mark.tesseract
+def test_scan_exit_codes(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    assert main(["scan", str(GENERATED / "clean_single.pdf")]) == 0
+    out = capsys.readouterr().out
+    assert out.startswith("PASSED") and "safe text" in out
+    assert main(["scan", str(ATTACKS / "invisible_text.pdf")]) == 3
+    out = capsys.readouterr().out
+    assert out.startswith("NEEDS REVIEW") and "The file has text that is not on the page" in out
+    bad = tmp_path / "x.pdf"
+    bad.write_bytes(b"not a pdf")
+    assert main(["scan", str(bad)]) == 2
+    assert capsys.readouterr().out.startswith("BLOCKED")
+
+
+@pytest.mark.tesseract
+def test_scan_json(capsys: pytest.CaptureFixture[str]) -> None:
+    assert main(["scan", "--json", str(ATTACKS / "actualtext.pdf")]) == 3
+    data = json.loads(capsys.readouterr().out)
+    assert data["verdict"] == "needs_review"
+    assert data["findings"][0]["title"] == "A number changes from 100.00 to 900.00"
+    assert data["safe_text"][0]["page"] == 1

@@ -15,6 +15,9 @@ class RejectCode(StrEnum):
     MEMORY_LIMIT = "memory_limit"
     CPU_LIMIT = "cpu_limit"
     WORKER_CRASHED = "worker_crashed"
+    OCR_UNAVAILABLE = "ocr_unavailable"
+    OCR_TIMEOUT = "ocr_timeout"
+    OCR_FAILED = "ocr_failed"
     INTERNAL_ERROR = "internal_error"
 
 

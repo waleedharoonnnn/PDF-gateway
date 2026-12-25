@@ -1,0 +1,73 @@
+"""Plain-language titles and one-line explanations, built from fixed templates (no LLM).
+
+Titles quote document text. They are part of the report and must never be logged.
+"""
+
+from __future__ import annotations
+
+from scanner.compare.align import RawDiff
+from scanner.compare.severity import Kind
+from scanner.models import DifferenceType
+
+MAX_QUOTE = 80
+
+EXPLANATIONS: dict[DifferenceType, str] = {
+    DifferenceType.EXTRA_TEXT: (
+        "A program reading this file gets words that a person looking at the page never sees."
+    ),
+    DifferenceType.MISSING_TEXT: (
+        "A program reading this file does not get these words, although the page shows them."
+    ),
+    DifferenceType.CHANGED_TEXT: (
+        "A person and a program reading this file would read different words here."
+    ),
+    DifferenceType.CHANGED_ORDER: (
+        "A program reading this file gets the same characters in a different order, "
+        "which can change the word."
+    ),
+}
+HIGH_NOTE = " Numbers, dates, negations and approve or reject words can reverse the meaning."
+
+
+def quote(text: str) -> str:
+    text = " ".join(text.split())
+    if len(text) > MAX_QUOTE:
+        text = text[: MAX_QUOTE - 1].rstrip() + "…"
+    return f'"{text}"'
+
+
+def _first_numbers(d: RawDiff) -> tuple[str, str] | None:
+    page = [t.text for t in d.page_tokens if any(c.isdigit() for c in t.key)]
+    file = [t.text for t in d.file_tokens if any(c.isdigit() for c in t.key)]
+    for p, f in zip(page, file, strict=False):
+        if p != f:
+            return p, f
+    return None
+
+
+def title(d: RawDiff) -> str:
+    p, f = d.page_text, d.file_text
+    match d.type:
+        case DifferenceType.EXTRA_TEXT:
+            return f"The file has text that is not on the page: {quote(f)}"
+        case DifferenceType.MISSING_TEXT:
+            if d.whole_page:
+                return "The file has no text for this page, only the page image has words"
+            return f"Words on the page are missing from the file: {quote(p)}"
+        case DifferenceType.CHANGED_ORDER:
+            unit = "letters" if len(d.page_tokens) == 1 else "words"
+            return (
+                f"The {unit} are in a different order: the page shows {quote(p)}, "
+                f"the file says {quote(f)}"
+            )
+        case DifferenceType.CHANGED_TEXT:
+            if Kind.NUMBER in d.kinds and (nums := _first_numbers(d)) is not None:
+                return f"A number changes from {nums[0]} to {nums[1]}"
+            if Kind.DATE in d.kinds:
+                return f"A date changes from {quote(p)} to {quote(f)}"
+            return f"The page says {quote(p)} but the file says {quote(f)}"
+    raise ValueError(d.type)  # pragma: no cover
+
+
+def explanation(d: RawDiff) -> str:
+    return EXPLANATIONS[d.type] + (HIGH_NOTE if d.kinds else "")

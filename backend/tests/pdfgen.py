@@ -1,0 +1,151 @@
+"""Tiny raw PDF writer for harmless test files.
+
+Builds PDFs by hand (no third-party generator) so tests control every byte
+and the xref table is always correct.
+
+Extra objects (for example a ToUnicode CMap stream) are passed to
+``build_pdf(..., objects={"name": b"..."})`` and referenced anywhere in page
+content, page extras or font dictionaries as ``@name``, which becomes
+``N 0 R``.
+"""
+
+from __future__ import annotations
+
+import re
+from dataclasses import dataclass, field
+
+A4 = (595.0, 842.0)
+
+
+def esc(text: str) -> str:
+    return text.replace("\\", "\\\\").replace("(", "\\(").replace(")", "\\)")
+
+
+def stream(data: bytes | str, dict_extra: str = "") -> bytes:
+    raw = data.encode("latin-1") if isinstance(data, str) else data
+    return f"<< /Length {len(raw)} {dict_extra}>>\nstream\n".encode() + raw + b"\nendstream"
+
+
+@dataclass
+class Page:
+    """One page: raw content stream plus page dictionary extras.
+
+    ``fonts`` maps resource names to a standard base font name (``Helvetica``)
+    or to a raw font dictionary (``<< ... >>``).
+    """
+
+    content: str
+    size: tuple[float, float] = A4
+    extra: str = ""  # e.g. "/Rotate 90 /CropBox [...]"
+    fonts: dict[str, str] = field(default_factory=lambda: {"F1": "Helvetica"})
+
+    @classmethod
+    def text_lines(
+        cls, lines: list[str], size: tuple[float, float] = A4, extra: str = "", font_size: int = 12
+    ) -> Page:
+        y = size[1] - 72
+        ops = []
+        for line in lines:
+            ops.append(f"BT /F1 {font_size} Tf 72 {y:.2f} Td ({esc(line)}) Tj ET")
+            y -= font_size * 1.6
+        return cls(content="\n".join(ops), size=size, extra=extra)
+
+
+def build_pdf(pages: list[Page], objects: dict[str, bytes] | None = None) -> bytes:
+    """Serialize pages into a complete PDF with a valid xref table."""
+    bodies: list[bytes] = []
+
+    def add(body: bytes) -> int:
+        bodies.append(body)
+        return len(bodies)
+
+    catalog = add(b"")  # placeholders, filled below
+    pages_obj = add(b"")
+    named = {name: add(body) for name, body in (objects or {}).items()}
+
+    def refs(text: str) -> str:
+        return re.sub(r"@(\w+)", lambda m: f"{named[m.group(1)]} 0 R", text)
+
+    font_ids: dict[str, int] = {}
+    kids: list[int] = []
+    for page in pages:
+        font_refs = []
+        for name, spec in page.fonts.items():
+            if spec not in font_ids:
+                body = (
+                    refs(spec)
+                    if spec.startswith("<<")
+                    else f"<< /Type /Font /Subtype /Type1 /BaseFont /{spec} "
+                    "/Encoding /WinAnsiEncoding >>"
+                )
+                font_ids[spec] = add(body.encode("latin-1"))
+            font_refs.append(f"/{name} {font_ids[spec]} 0 R")
+        content_id = add(stream(refs(page.content)))
+        w, h = page.size
+        kids.append(
+            add(
+                f"<< /Type /Page /Parent {pages_obj} 0 R /MediaBox [0 0 {w:g} {h:g}] "
+                f"/Resources << /Font << {' '.join(font_refs)} >> >> "
+                f"/Contents {content_id} 0 R {refs(page.extra)}>>".encode()
+            )
+        )
+    bodies[catalog - 1] = f"<< /Type /Catalog /Pages {pages_obj} 0 R >>".encode()
+    kid_refs = " ".join(f"{k} 0 R" for k in kids)
+    bodies[pages_obj - 1] = f"<< /Type /Pages /Kids [{kid_refs}] /Count {len(kids)} >>".encode()
+
+    out = bytearray(b"%PDF-1.7\n%\xe2\xe3\xcf\xd3\n")
+    offsets = []
+    for i, body in enumerate(bodies, start=1):
+        offsets.append(len(out))
+        out += f"{i} 0 obj\n".encode() + body + b"\nendobj\n"
+    xref = len(out)
+    out += f"xref\n0 {len(bodies) + 1}\n0000000000 65535 f \n".encode()
+    for off in offsets:
+        out += f"{off:010d} 00000 n \n".encode()
+    out += (
+        f"trailer\n<< /Size {len(bodies) + 1} /Root {catalog} 0 R >>\n"
+        f"startxref\n{xref}\n%%EOF\n".encode()
+    )
+    return bytes(out)
+
+
+def simple_pdf(pages: int = 1, lines_per_page: int = 3) -> bytes:
+    """Clean multi-page document with a page marker on every page."""
+    return build_pdf(
+        [
+            Page.text_lines(
+                [f"Page {n} of {pages}"]
+                + [f"Line {i} of the test document." for i in range(1, lines_per_page + 1)]
+            )
+            for n in range(1, pages + 1)
+        ]
+    )
+
+
+def tounicode_cmap(mapping: dict[int, str]) -> bytes:
+    """A ToUnicode CMap for single-byte codes."""
+    entries = "\n".join(f"<{code:02X}> <{ord(ch):04X}>" for code, ch in mapping.items())
+    return (
+        "/CIDInit /ProcSet findresource begin\n12 dict begin\nbegincmap\n/CMapType 2 def\n"
+        "1 begincodespacerange\n<00> <FF>\nendcodespacerange\n"
+        f"{len(mapping)} beginbfchar\n{entries}\nendbfchar\n"
+        "endcmap\nCMapName currentdict /CMap defineresource pop\nend\nend"
+    ).encode()
+
+
+def font_mapping_pdf(shown: str, said: str, label: str = "Status:") -> bytes:
+    """Glyphs draw ``shown`` while ToUnicode maps the same codes to ``said``."""
+    assert len(shown) == len(said)
+    codes = range(1, len(shown) + 1)
+    differences = " ".join(f"/{ch}" for ch in shown)
+    font = (
+        "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold "
+        f"/Encoding << /Type /Encoding /Differences [1 {differences}] >> /ToUnicode @cmap >>"
+    )
+    hexcodes = "".join(f"{c:02X}" for c in codes)
+    content = (
+        f"BT /F1 14 Tf 72 730 Td ({esc(label)}) Tj ET\nBT /F3 30 Tf 72 690 Td <{hexcodes}> Tj ET"
+    )
+    page = Page(content=content, fonts={"F1": "Helvetica", "F3": font})
+    cmap = tounicode_cmap(dict(zip(codes, said, strict=True)))
+    return build_pdf([page], {"cmap": stream(cmap)})

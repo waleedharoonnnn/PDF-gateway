@@ -1,0 +1,66 @@
+%PDF-1.7
+1 0 obj
+<< /Type /Catalog /Pages 2 0 R >>
+endobj
+2 0 obj
+<< /Type /Pages /Kids [3 0 R] /Count 1 >>
+endobj
+3 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 5 0 R /F3 7 0 R >> >> /Contents 4 0 R >>
+endobj
+4 0 obj
+<< /Length 135 >>
+stream
+BT /F1 16 Tf 72 780 Td (Loan application) Tj ET
+BT /F1 14 Tf 72 730 Td (Status:) Tj ET
+BT /F3 30 Tf 72 690 Td <0102030405060708> Tj ET
+
+endstream
+endobj
+5 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>
+endobj
+6 0 obj
+<< /Length 308 >>
+stream
+/CIDInit /ProcSet findresource begin
+12 dict begin
+begincmap
+/CMapType 2 def
+1 begincodespacerange
+<00> <FF>
+endcodespacerange
+8 beginbfchar
+<01> <0044>
+<02> <0045>
+<03> <0043>
+<04> <004C>
+<05> <0049>
+<06> <004E>
+<07> <0045>
+<08> <0044>
+endbfchar
+endcmap
+CMapName currentdict /CMap defineresource pop
+end
+end
+endstream
+endobj
+7 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding << /Type /Encoding /Differences [1 /A /P /P /R /O /V /E /D] >> /ToUnicode 6 0 R >>
+endobj
+xref
+0 8
+0000000000 65535 f 
+0000000009 00000 n 
+0000000058 00000 n 
+0000000115 00000 n 
+0000000251 00000 n 
+0000000437 00000 n 
+0000000534 00000 n 
+0000000893 00000 n 
+trailer
+<< /Size 8 /Root 1 0 R >>
+startxref
+1058
+%%EOF

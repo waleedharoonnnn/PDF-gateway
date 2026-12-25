@@ -14,6 +14,8 @@ class ScannerSettings(BaseSettings):
     max_file_mb: float = Field(default=10.0, gt=0)
     max_pages: int = Field(default=30, gt=0)
     render_dpi: int = Field(default=200, ge=50, le=600)
+    # A4 at 200 DPI is about 3.9 million pixels; this stops huge page sizes using all memory.
+    max_page_pixels: int = Field(default=40_000_000, gt=0)
     page_timeout_s: float = Field(default=20.0, gt=0)
     base_timeout_s: float = Field(default=15.0, gt=0)
     tesseract_cmd: str | None = None

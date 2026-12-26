@@ -29,3 +29,7 @@ storage/
 .idea/
 .DS_Store
 Thumbs.db
+
+# Internal documentation and design (kept local, not on GitHub)
+docs/
+design/

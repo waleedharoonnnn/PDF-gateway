@@ -19,6 +19,8 @@ log = logging.getLogger("app")
 
 _STATUS_CODES = {
     400: "bad_request",
+    401: "not_signed_in",
+    403: "forbidden",
     404: "not_found",
     405: "method_not_allowed",
     409: "conflict",
@@ -32,10 +34,13 @@ _STATUS_CODES = {
 
 _STATUS_MESSAGES = {
     400: "The request could not be read.",
+    401: "Sign in or continue as a guest first.",
+    403: "This is not allowed.",
     404: "Not found.",
     405: "This method is not allowed here.",
     413: "The upload is too large.",
     422: "The request is not valid.",
+    429: "Too many requests. Wait a few minutes and try again.",
     503: "The service is busy. Try again shortly.",
 }
 

@@ -4,13 +4,14 @@ from __future__ import annotations
 
 import hashlib
 import logging
+import os
 import warnings
 from collections.abc import Callable
 from multiprocessing.connection import Connection
 from pathlib import Path
 from typing import Any
 
-from scanner import __version__
+from scanner import __version__, wire
 from scanner.config import ScannerSettings, get_settings
 from scanner.errors import IntakeError, RejectCode
 from scanner.extract import PageGeometry, failed
@@ -21,6 +22,19 @@ from scanner.sandbox import run_worker
 
 # Parser libraries can quote document bytes in their log and warning messages.
 _PARSER_LOGGERS = ("pypdf", "pypdfium2", "pikepdf")
+
+
+# The only environment variables the worker keeps. Everything else (DATABASE_URL, the
+# Blob token, any other secret) is removed before the worker parses a byte of the file.
+_WORKER_ENV = frozenset(
+    {"PATH", "SYSTEMROOT", "WINDIR", "TEMP", "TMP", "TMPDIR", "LANG", "LC_ALL", "TZ"}
+)
+
+
+def scrub_environment() -> None:
+    for name in list(os.environ):
+        if name.upper() not in _WORKER_ENV:
+            del os.environ[name]  # also unsets it for the C library
 
 
 def silence_parsers() -> None:
@@ -44,6 +58,8 @@ def inspect_pdf(
         page_timeout_s=settings.page_timeout_s,
         total_timeout=settings.total_timeout_s,
         on_page=on_page,
+        decode_page=lambda data, blobs: decode_page(data, blobs, settings),
+        max_blob_bytes=max_png_bytes(settings),
     )
     return InspectResult(
         scanner_version=__version__,
@@ -64,9 +80,52 @@ def inspect_file(path: Path, settings: ScannerSettings | None = None) -> Inspect
     return inspect_pdf(path.read_bytes(), settings)
 
 
+def max_png_bytes(settings: ScannerSettings) -> int:
+    """The largest PNG frame accepted: an uncompressed RGB page at the pixel limit."""
+    return settings.max_page_pixels * 4 + 1024 * 1024
+
+
+def _blobs(page: PageResult) -> tuple[bytes, ...]:
+    """A page's PNGs in a fixed order: render, second render, then each image."""
+    out = [page.render.png]
+    if page.render_second is not None:
+        out.append(page.render_second.png)
+    out.extend(image.png for image in page.images or [])
+    return tuple(out)
+
+
+def decode_page(data: Any, blobs: list[bytes], settings: ScannerSettings) -> PageResult:
+    """Caller side: rebuild a page from the worker's JSON and PNG frames. Every field is
+    validated, and every PNG is checked against its stated size and the pixel limits
+    before anything decodes it. Raises on any mismatch (the sandbox fails closed)."""
+    if not isinstance(data, dict):
+        raise wire.ProtocolError("page is not an object")
+    render = data.get("render")
+    second = data.get("render_second")
+    images = data.get("images")
+    if not isinstance(render, dict) or not (second is None or isinstance(second, dict)):
+        raise wire.ProtocolError("bad render")
+    image_dicts = isinstance(images, list) and all(isinstance(i, dict) for i in images)
+    if not (images is None or image_dicts):
+        raise wire.ProtocolError("bad images")
+    targets = [render] + ([second] if second is not None else []) + list(images or [])
+    if len(targets) != len(blobs):
+        raise wire.ProtocolError("wrong number of images")
+    for target, png in zip(targets, blobs, strict=True):
+        target["png"] = png
+    page = PageResult.model_validate(data)
+    renders = [page.render] + ([page.render_second] if page.render_second else [])
+    for r in renders:
+        wire.check_png(r.png, r.width_px, r.height_px, settings.max_page_pixels)
+    for image in page.images or []:
+        wire.check_png(image.png, image.width_px, image.height_px, settings.max_image_ocr_pixels)
+    return page
+
+
 def _worker(conn: Connection, data: bytes, settings_dump: dict[str, Any]) -> None:
     """Child-process entry point. Never raises: every outcome is sent over ``conn``."""
     try:
+        scrub_environment()
         settings = ScannerSettings(**settings_dump)
         try:
             apply_limits(settings.worker_memory_mb, settings.worker_cpu_seconds)
@@ -78,24 +137,22 @@ def _worker(conn: Connection, data: bytes, settings_dump: dict[str, Any]) -> Non
         silence_parsers()
         docs = open_documents(data, settings)
         try:
-            conn.send(("meta", docs.page_count))
+            wire.send(conn, "meta", docs.page_count)
             for index in range(docs.page_count):
-                conn.send(("page", _page(docs, index, settings)))
+                page = _page(docs, index, settings)
+                wire.send(conn, "page", page.model_dump(mode="json"), _blobs(page))
         finally:
             docs.close()
-        conn.send(("done",))
+        wire.send(conn, "done")
     except IntakeError as exc:
-        conn.send(("error", exc))
+        wire.send_error(conn, exc)
     except MemoryError:
         # Raised when the memory limit stops an allocation.
-        conn.send(
-            (
-                "error",
-                IntakeError(RejectCode.MEMORY_LIMIT, "Reading the file used too much memory."),
-            )
+        wire.send_error(
+            conn, IntakeError(RejectCode.MEMORY_LIMIT, "Reading the file used too much memory.")
         )
     except Exception:
-        conn.send(("error", IntakeError(RejectCode.INTERNAL_ERROR, "The file could not be read.")))
+        wire.send_error(conn, IntakeError(RejectCode.INTERNAL_ERROR, "The file could not be read."))
     finally:
         conn.close()
 

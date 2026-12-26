@@ -8,8 +8,15 @@ const ATTACKS = ['font_mapping', 'reading_order', 'actualtext', 'invisible_text'
   path: fileURLToPath(new URL(`../../tests/fixtures/attacks/${name}.pdf`, import.meta.url)),
 }))
 
-async function upload(page: Page, path: string) {
+// Every test starts as a new visitor: the login screen, then "Continue as guest".
+async function asGuest(page: Page) {
   await page.goto('/#/')
+  await page.getByRole('button', { name: 'Continue as guest' }).click()
+  await expect(page.getByText('Guest', { exact: true })).toBeVisible()
+}
+
+async function upload(page: Page, path: string) {
+  await asGuest(page)
   await page.getByLabel('Choose a PDF').setInputFiles(path)
   await expect(page.getByRole('heading', { name: /^Checking / })).toBeVisible()
 }
@@ -87,3 +94,30 @@ for (const attack of ATTACKS) {
     await expect(page.getByText('The page and the file match')).toHaveCount(0)
   })
 }
+
+test('sign up as a guest, log out, then log in again', async ({ page, context }) => {
+  const email = `e2e-${Date.now()}@example.com`
+  const password = 'e2e password long'
+  await asGuest(page)
+  await page.getByRole('link', { name: 'Sign up' }).click()
+  await expect(page.getByRole('heading', { level: 1, name: 'Sign up to keep your checks' })).toBeVisible()
+  await page.getByLabel('Email').fill(email)
+  await page.getByLabel('Password').fill(password)
+  await page.getByRole('button', { name: 'Sign up' }).click()
+  await expect(page.getByText(email)).toBeVisible()
+
+  // The session cookie cannot be read by the page; the CSRF cookie can.
+  const cookies = await context.cookies()
+  expect(cookies.find((c) => c.name === 'gw_session')?.httpOnly).toBe(true)
+  expect(cookies.find((c) => c.name === 'gw_csrf')?.httpOnly).toBe(false)
+
+  await page.getByRole('button', { name: 'Log out' }).click()
+  await expect(page.getByRole('button', { name: 'Continue as guest' })).toBeVisible()
+  await page.getByLabel('Email').fill(email)
+  await page.getByLabel('Password').fill('not the password')
+  await page.getByRole('button', { name: 'Log in' }).last().click()
+  await expect(page.getByText('The email or password is not right.')).toBeVisible()
+  await page.getByLabel('Password').fill(password)
+  await page.getByRole('button', { name: 'Log in' }).last().click()
+  await expect(page.getByText(email)).toBeVisible()
+})

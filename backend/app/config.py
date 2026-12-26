@@ -75,11 +75,58 @@ class AppSettings(BaseSettings):
 
     recent_scans_limit: int = Field(default=20, ge=1, le=100)
 
+    # --- Batch 7: accounts and sessions ----------------------------------------------
+    # Cookies are Secure (sent over HTTPS only; browsers also allow them on
+    # http://127.0.0.1 and localhost). Turn off only for a plain-HTTP test host.
+    cookie_secure: bool = True
+    session_days: float = Field(default=30.0, gt=0)
+    guest_session_days: float = Field(default=7.0, gt=0)
+    # Browser origins allowed to send requests that change something (checked against
+    # the Origin header, on top of the CSRF token). The app's own origin is always
+    # allowed. The defaults are the Vite dev server.
+    allowed_origins: list[str] = Field(default=["http://127.0.0.1:5173", "http://localhost:5173"])
+    # Origins that may call the API from another site (CORS, with cookies). Empty: the
+    # frontend reaches the API on its own origin (Vite proxy, or a Vercel rewrite).
+    cors_origins: list[str] = Field(default=[])
+    # Proxies whose forwarded-address header is trusted, as IPs or networks ("10.0.0.0/8"),
+    # or ["*"] when the app is only reachable through one (Vercel). Empty: the address
+    # of the connection is the client's.
+    trusted_proxies: list[str] = Field(default=[])
+    forwarded_header: str = Field(default="x-forwarded-for", pattern=r"^[a-z0-9-]{1,40}$")
+    # /docs and /openapi.json. Turn off on the public site.
+    api_docs: bool = True
+    # Strict-Transport-Security. Turn on when the site is served over HTTPS.
+    hsts: bool = False
+    max_api_keys: int = Field(default=10, ge=0, le=100)
+
+    # --- Batch 7: limits ---------------------------------------------------------------
+    # Every request, per client address and process (cheap, in memory).
+    requests_per_minute: int = Field(default=600, ge=10)
+    # Counted in the database, so they hold across processes and restarts.
+    logins_per_ip_15min: int = Field(default=20, ge=1)
+    logins_per_email_15min: int = Field(default=8, ge=1)
+    signups_per_ip_hour: int = Field(default=5, ge=1)
+    guests_per_ip_hour: int = Field(default=20, ge=1)
+    scans_per_ip_hour: int = Field(default=20, ge=1)
+    daily_scans_per_guest: int = Field(default=5, ge=1)
+    daily_scans_per_user: int = Field(default=25, ge=1)
+    # All checks by everyone in one day (UTC). Set it below the free plans' allowances
+    # (docs/project-context.md section 12): on Vercel Hobby with Blob, about 12.
+    daily_scan_limit: int = Field(default=100, ge=1)
+
     @model_validator(mode="after")
     def _heartbeat_before_stale(self) -> AppSettings:
         if self.heartbeat_s * 2 > self.scan_stale_after_s:
             raise ValueError("GATEWAY_HEARTBEAT_S must be at most half of SCAN_STALE_AFTER_S")
         return self
+
+    @property
+    def session_s(self) -> float:
+        return self.session_days * 86400
+
+    @property
+    def guest_session_s(self) -> float:
+        return self.guest_session_days * 86400
 
     @property
     def file_retention_s(self) -> float:

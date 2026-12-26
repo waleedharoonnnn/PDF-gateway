@@ -53,3 +53,15 @@ def test_threads() -> None:
     for t in threads:
         t.join()
     assert len(cache) == 50
+
+
+def test_scoped_caches_do_not_share_entries() -> None:
+    from scanner.cache import MemoryCache, ScopedCache
+    from scanner.models import PageOcr
+
+    shared = MemoryCache(10)
+    alice, bob = ScopedCache(shared, "alice"), ScopedCache(shared, "bob")
+    alice.put("k", PageOcr(page=1, words=[], engine="e"))
+    assert alice.get("k") is not None
+    assert bob.get("k") is None
+    assert shared.get("k") is None  # the raw key is never stored

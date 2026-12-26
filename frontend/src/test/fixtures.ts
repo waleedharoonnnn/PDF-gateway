@@ -150,7 +150,11 @@ type Handler = (url: URL, init?: RequestInit) => Response | Promise<Response>
 export type Routes = Record<string, Handler | object>
 
 /** A fake API: keys are "METHOD /path" without the /api prefix. Unknown routes answer 404. */
-export function mockApi(routes: Routes) {
+export const GUEST = { kind: 'guest', email: null, via: 'cookie' }
+
+/** Mocks fetch. Signed in as a guest unless ``GET /auth/me`` is given. */
+export function mockApi(given: Routes) {
+  const routes: Routes = { 'GET /auth/me': GUEST, ...given }
   const calls: string[] = []
   const fn = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = new URL(String(input), 'http://localhost')

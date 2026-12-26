@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { errorText } from '../api/client'
+import { ApiError, errorText } from '../api/client'
 import { isRunning, useLimits, useRecentScans, useScan } from '../api/hooks'
 import type { ScanDetail } from '../api/schema'
 import { Header, LocalNote } from '../components/Header'
@@ -7,8 +7,10 @@ import { megabytes } from '../lib/format'
 import { checkFile, submit, type Source } from '../lib/submissions'
 import { RecentChecks } from './RecentChecks'
 import { TrickCards } from './TrickCards'
-import { UploadPanel } from './UploadPanel'
+import { type LimitReached, UploadPanel } from './UploadPanel'
 import styles from './UploadScreen.module.css'
+
+const DAILY_CODES = new Set(['daily_limit', 'daily_limit_account'])
 
 export function UploadScreen() {
   const limits = useLimits()
@@ -16,6 +18,7 @@ export function UploadScreen() {
   const [sending, setSending] = useState<string | null>(null)
   const [started, setStarted] = useState<ScanDetail | null>(null)
   const [problem, setProblem] = useState<string | null>(null)
+  const [limitReached, setLimitReached] = useState<LimitReached | null>(null)
   const { scan, error: pollError, reload } = useScan(started?.id ?? null, started)
   const finishedKey = scan && !isRunning(scan) ? `${scan.id}:${scan.status}` : null
   const recent = useRecentScans(finishedKey)
@@ -34,7 +37,11 @@ export function UploadScreen() {
       setStarted(await submit(next))
     } catch (error) {
       setStarted(null)
-      setProblem(errorText(error))
+      if (error instanceof ApiError && DAILY_CODES.has(error.code)) {
+        setLimitReached({ message: error.message, mine: error.code === 'daily_limit_account' })
+      } else {
+        setProblem(errorText(error))
+      }
     } finally {
       setSending(null)
     }
@@ -73,6 +80,7 @@ export function UploadScreen() {
             scan={scan}
             sending={sending}
             problem={problem}
+            limitReached={limitReached}
             pollError={pollError}
             onFile={onFile}
             onSample={onSample}

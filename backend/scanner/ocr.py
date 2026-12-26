@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import hashlib
 import io
+import math
 import os
 import shutil
 import subprocess
@@ -27,6 +28,7 @@ from PIL import Image
 from scanner.cache import OcrCache, cache_key
 from scanner.config import ScannerSettings
 from scanner.errors import RejectCode
+from scanner.limits import LimitsUnavailableError, limit_child
 from scanner.models import BBox, OcrWord, PageImage, PageOcr, RenderedPage
 
 WINDOWS_DEFAULT = Path(r"C:\Program Files\Tesseract-OCR\tesseract.exe")
@@ -55,8 +57,13 @@ def find_tesseract(settings: ScannerSettings) -> str:
     raise OcrError(RejectCode.OCR_UNAVAILABLE, "The OCR program (Tesseract) is not installed.")
 
 
+# Tesseract gets only these variables: never the app's secrets (DATABASE_URL, tokens).
+_OCR_ENV = ("PATH", "SYSTEMROOT", "WINDIR", "TEMP", "TMP", "TMPDIR", "TESSDATA_PREFIX", "LANG")
+
+
 def _env() -> dict[str, str]:
-    env = dict(os.environ)
+    upper = {k.upper(): v for k, v in os.environ.items()}
+    env = {k: upper[k] for k in _OCR_ENV if k in upper}
     env["OMP_THREAD_LIMIT"] = "1"
     return env
 
@@ -160,24 +167,38 @@ def _tesseract(cmd: str, png: bytes, page: int, dpi: int, settings: ScannerSetti
         "tsv",
     ]
     try:
-        done = subprocess.run(  # noqa: S603 (fixed arguments, no shell)
+        proc = subprocess.Popen(  # noqa: S603 (fixed arguments, no shell)
             args,
-            input=png,
-            capture_output=True,
-            timeout=settings.ocr_timeout_s,
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
             env=_env(),
             creationflags=_NO_WINDOW,
-            check=False,
         )
-    except subprocess.TimeoutExpired:
-        raise OcrError(RejectCode.OCR_TIMEOUT, f"Reading page {page} took too long.") from None
     except OSError:
         raise OcrError(
             RejectCode.OCR_UNAVAILABLE, "The OCR program could not be started."
         ) from None
-    if done.returncode != 0:
+    with proc:
+        # Limits go on before the image is sent: Tesseract is still waiting on stdin.
+        try:
+            limit_child(proc, settings.ocr_memory_mb, max(1, math.ceil(settings.ocr_timeout_s)))
+        except LimitsUnavailableError:
+            if settings.worker_limits_required:
+                proc.kill()
+                proc.communicate()
+                raise OcrError(
+                    RejectCode.OCR_FAILED, "Safety limits for OCR could not be applied."
+                ) from None
+        try:
+            out, _ = proc.communicate(png, timeout=settings.ocr_timeout_s)
+        except subprocess.TimeoutExpired:
+            proc.kill()
+            proc.communicate()
+            raise OcrError(RejectCode.OCR_TIMEOUT, f"Reading page {page} took too long.") from None
+    if proc.returncode != 0:
         raise OcrError(RejectCode.OCR_FAILED, f"Page {page} could not be read by OCR.")
-    return done.stdout.decode("utf-8", errors="replace")
+    return out.decode("utf-8", errors="replace")
 
 
 def _score(ocr: PageOcr) -> float:

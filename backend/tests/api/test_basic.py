@@ -73,6 +73,14 @@ def test_unknown_route_and_method_use_the_error_shape(client: TestClient) -> Non
 
 
 def test_validation_error_names_the_field_not_the_value(client: TestClient) -> None:
+    import uuid
+
+    from app.auth import Principal, require_principal
+
+    # Signed in (without a database), so the path is what gets checked.
+    client.app.dependency_overrides[require_principal] = lambda: Principal(  # type: ignore[attr-defined]
+        uuid.uuid4(), "guest", None, "cookie"
+    )
     response = client.get("/scans/not-a-uuid-secret-name.pdf")
     assert_error(response, 422, "invalid_request")
     assert "secret-name" not in response.text

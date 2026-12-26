@@ -1,11 +1,12 @@
-import { useId, useRef, useState, type DragEvent } from 'react'
+import { useContext, useEffect, useId, useRef, useState, type DragEvent } from 'react'
 import { errorText } from '../api/client'
 import { isRunning } from '../api/hooks'
 import type { Limits, ScanDetail } from '../api/schema'
 import { CheckingSteps } from '../components/CheckingSteps'
+import { AccountContext } from '../components/account'
 import ui from '../components/ui.module.css'
 import { plural } from '../lib/format'
-import { reportHref } from '../lib/route'
+import { reportHref, SIGNUP_HREF } from '../lib/route'
 import { NOT_TRUE_NOTE, checkingTitle, reportHeadline } from '../lib/summary'
 import { finishedTitle, limitsHint, startingProgress } from '../lib/views'
 import styles from './UploadScreen.module.css'
@@ -66,6 +67,35 @@ function Finished({ scan, onRetry, onReset }: { scan: ScanDetail; onRetry: () =>
   )
 }
 
+/** A daily limit was reached (batch 7): the site's, or this account's own. */
+export interface LimitReached {
+  message: string
+  mine: boolean
+}
+
+function TryTomorrow({ limit }: { limit: LimitReached }) {
+  const account = useContext(AccountContext)
+  const heading = useRef<HTMLHeadingElement>(null)
+  useEffect(() => heading.current?.focus(), [])
+  return (
+    <div className={styles.idle} aria-live="polite">
+      <DocumentIcon />
+      <h2 ref={heading} tabIndex={-1} className={styles.dropHeading}>
+        Try again tomorrow
+      </h2>
+      <p className={styles.lead}>{limit.message}</p>
+      {limit.mine && account?.me.kind === 'guest' ? (
+        <div className={styles.actions}>
+          <a className={`${ui.button} ${ui.large} ${ui.primary}`} href={SIGNUP_HREF}>
+            Sign up for more checks each day
+          </a>
+        </div>
+      ) : null}
+      <p className={styles.hint}>Checks you already made are still below.</p>
+    </div>
+  )
+}
+
 export interface UploadPanelProps {
   limits: Limits | null
   /** The check in progress or just finished, or null when idle. */
@@ -73,6 +103,7 @@ export interface UploadPanelProps {
   /** The file name while the upload is on its way and there is no scan yet. */
   sending: string | null
   problem: string | null
+  limitReached?: LimitReached | null
   pollError: unknown
   onFile: (file: File) => void
   onSample: () => void
@@ -83,6 +114,7 @@ export interface UploadPanelProps {
 
 export function UploadPanel(props: UploadPanelProps) {
   const { limits, scan, sending, problem, pollError, onFile, onSample, onRetry, onReset, onReload } = props
+  const limitReached = props.limitReached ?? null
   const inputId = useId()
   const [dragging, setDragging] = useState(false)
   const depth = useRef(0)
@@ -108,7 +140,9 @@ export function UploadPanel(props: UploadPanelProps) {
   }
 
   let body
-  if (!busy) {
+  if (!busy && limitReached) {
+    body = <TryTomorrow limit={limitReached} />
+  } else if (!busy) {
     body = (
       <div className={styles.idle}>
         <DocumentIcon />

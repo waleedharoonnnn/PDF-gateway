@@ -13,14 +13,22 @@ the worker refuses to parse (fail closed).
   and core dumps are disabled.
 - Other systems (macOS): not supported; ``apply_limits`` raises, so parsing is refused.
   Set ``GATEWAY_WORKER_LIMITS_REQUIRED=false`` only for local development there.
+
+``limit_child`` puts the same memory and CPU limits on a program the caller started
+(Tesseract): on Windows one shared job object (several OCR processes run at once), on
+Linux ``prlimit`` on the child's pid. It is applied right after the program starts,
+while it still waits for its image on stdin.
 """
 
 from __future__ import annotations
 
 import sys
+import threading
 from typing import Any
 
 _job_handle: Any = None  # keeps the Windows job alive for the life of the process
+_child_jobs: dict[tuple[int, int], Any] = {}  # (memory_mb, cpu_seconds) -> job, for OCR
+_child_lock = threading.Lock()
 
 # Exit codes that mean the operating system stopped the worker for using too much CPU.
 # Linux: killed by SIGXCPU. Windows: the job ends the process with STATUS_QUOTA_EXCEEDED.
@@ -54,12 +62,56 @@ def _apply_posix(memory_mb: int, cpu_seconds: int) -> None:
         resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
 
 
+def limit_child(proc: Any, memory_mb: int, cpu_seconds: int) -> None:
+    """Limit a started ``subprocess.Popen``. Raises LimitsUnavailableError on failure."""
+    if sys.platform == "win32":
+        with _child_lock:
+            key = (memory_mb, cpu_seconds)
+            job = _child_jobs.get(key)
+            if job is None:
+                job = _child_jobs[key] = _windows_job(memory_mb, cpu_seconds, single=False)
+        _windows_assign(job, int(proc._handle))
+    elif sys.platform.startswith("linux"):
+        import resource
+
+        memory = memory_mb * 1024 * 1024
+        try:
+            resource.prlimit(proc.pid, resource.RLIMIT_AS, (memory, memory))
+            resource.prlimit(proc.pid, resource.RLIMIT_CPU, (cpu_seconds, cpu_seconds + 1))
+        except (OSError, ValueError) as exc:
+            raise LimitsUnavailableError("prlimit failed") from exc
+    else:
+        raise LimitsUnavailableError(f"limits are not supported on {sys.platform}")
+
+
 def _apply_windows(memory_mb: int, cpu_seconds: int) -> None:
-    assert sys.platform == "win32"
+    global _job_handle
+    import ctypes
+
+    job = _windows_job(memory_mb, cpu_seconds, single=True)
+    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel32.GetCurrentProcess.restype = ctypes.c_void_p
+    _windows_assign(job, kernel32.GetCurrentProcess())
+    _job_handle = job
+
+
+def _windows_assign(job: Any, process: Any) -> None:
     import ctypes
     from ctypes import wintypes
 
-    global _job_handle
+    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel32.AssignProcessToJobObject.restype = wintypes.BOOL
+    kernel32.AssignProcessToJobObject.argtypes = [wintypes.HANDLE, wintypes.HANDLE]
+    if not kernel32.AssignProcessToJobObject(job, process):
+        raise LimitsUnavailableError(f"AssignProcessToJobObject failed ({ctypes.get_last_error()})")
+
+
+def _windows_job(memory_mb: int, cpu_seconds: int, *, single: bool) -> Any:
+    """A job with per-process memory and CPU limits. ``single``: one active process (the
+    worker may not start programs) and no error dialogs for this process."""
+    assert sys.platform == "win32"
+    import ctypes
+    from ctypes import wintypes
 
     class IoCounters(ctypes.Structure):
         _fields_ = [(name, ctypes.c_ulonglong) for name in (
@@ -104,14 +156,11 @@ def _apply_windows(memory_mb: int, cpu_seconds: int) -> None:
     kernel32.SetInformationJobObject.argtypes = [
         wintypes.HANDLE, ctypes.c_int, ctypes.c_void_p, wintypes.DWORD,
     ]  # fmt: skip
-    kernel32.GetCurrentProcess.restype = wintypes.HANDLE
-    kernel32.AssignProcessToJobObject.restype = wintypes.BOOL
-    kernel32.AssignProcessToJobObject.argtypes = [wintypes.HANDLE, wintypes.HANDLE]
     kernel32.SetErrorMode.argtypes = [wintypes.UINT]
 
-    # No "program has stopped working" dialogs for crashes inside this process.
-    sem_failcriticalerrors, sem_nogpfaulterrorbox = 0x0001, 0x0002
-    kernel32.SetErrorMode(sem_failcriticalerrors | sem_nogpfaulterrorbox)
+    if single:  # no "program has stopped working" dialogs for crashes inside this process
+        sem_failcriticalerrors, sem_nogpfaulterrorbox = 0x0001, 0x0002
+        kernel32.SetErrorMode(sem_failcriticalerrors | sem_nogpfaulterrorbox)
 
     job = kernel32.CreateJobObjectW(None, None)
     if not job:
@@ -120,18 +169,16 @@ def _apply_windows(memory_mb: int, cpu_seconds: int) -> None:
     basic = info.BasicLimitInformation
     basic.LimitFlags = (
         limit_process_time
-        | limit_active_process
         | limit_process_memory
         | limit_die_on_unhandled_exception
         | limit_kill_on_job_close
+        | (limit_active_process if single else 0)
     )
     basic.PerProcessUserTimeLimit = cpu_seconds * 10_000_000  # 100-nanosecond units
-    basic.ActiveProcessLimit = 1
+    basic.ActiveProcessLimit = 1 if single else 0
     info.ProcessMemoryLimit = memory_mb * 1024 * 1024
     if not kernel32.SetInformationJobObject(
         job, job_object_extended_limit_information, ctypes.byref(info), ctypes.sizeof(info)
     ):
         raise LimitsUnavailableError(f"SetInformationJobObject failed ({ctypes.get_last_error()})")
-    if not kernel32.AssignProcessToJobObject(job, kernel32.GetCurrentProcess()):
-        raise LimitsUnavailableError(f"AssignProcessToJobObject failed ({ctypes.get_last_error()})")
-    _job_handle = job
+    return job

@@ -23,12 +23,34 @@ function isErrorResponse(body: unknown): body is ErrorResponse {
   return typeof error === 'object' && error !== null && 'code' in error
 }
 
+/** Sent when the API says nobody is signed in: the app shows the login screen. */
+export const SIGNED_OUT_EVENT = 'pdfgateway:signed-out'
+
+const CSRF_COOKIE = 'gw_csrf'
+const SAFE = new Set(['GET', 'HEAD', 'OPTIONS'])
+
+/** The session's CSRF token, which the API sets in a readable cookie at login. */
+export function csrfToken(): string | null {
+  for (const part of document.cookie.split(';')) {
+    const [name, ...rest] = part.trim().split('=')
+    if (name === CSRF_COOKIE) return decodeURIComponent(rest.join('='))
+  }
+  return null
+}
+
 async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   let response: Response
+  const method = (init.method ?? 'GET').toUpperCase()
+  const csrf = SAFE.has(method) ? null : csrfToken()
   try {
     response = await fetch(BASE + path, {
       ...init,
-      headers: { Accept: 'application/json', ...init.headers },
+      credentials: 'include',
+      headers: {
+        Accept: 'application/json',
+        ...(csrf ? { 'X-CSRF-Token': csrf } : {}),
+        ...init.headers,
+      },
     })
   } catch (error) {
     if (error instanceof DOMException && error.name === 'AbortError') throw error
@@ -46,6 +68,9 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
     } catch {
       // Not JSON (a proxy error page, for example): keep the generic code.
     }
+    if (response.status === 401 && code === 'not_signed_in' && !path.startsWith('/auth/me')) {
+      window.dispatchEvent(new Event(SIGNED_OUT_EVENT))
+    }
     throw new ApiError(response.status, code, message)
   }
   if (response.status === 204) return undefined as T
@@ -56,7 +81,27 @@ export function scanPath(id: string): string {
   return '/scans/' + encodeURIComponent(id)
 }
 
+export interface Me {
+  kind: 'guest' | 'user'
+  email: string | null
+  via: 'cookie' | 'api_key'
+}
+
+function jsonBody(body: unknown): RequestInit {
+  return { method: 'POST', body: JSON.stringify(body), headers: { 'Content-Type': 'application/json' } }
+}
+
 export const api = {
+  me: (signal?: AbortSignal) => request<Me>('/auth/me', { signal }),
+
+  continueAsGuest: () => request<Me>('/auth/guest', { method: 'POST' }),
+
+  signUp: (email: string, password: string) => request<Me>('/auth/signup', jsonBody({ email, password })),
+
+  logIn: (email: string, password: string) => request<Me>('/auth/login', jsonBody({ email, password })),
+
+  logOut: () => request<void>('/auth/logout', { method: 'POST' }),
+
   limits: (signal?: AbortSignal) => request<Limits>('/limits', { signal }),
 
   listScans: (signal?: AbortSignal) => request<ScanList>('/scans', { signal }),
@@ -83,6 +128,12 @@ export function errorText(error: unknown): string {
     if (error.status === 0 || error.status >= 500) return 'We couldn’t reach the checker. Try again.'
     if (error.status === 413) return 'This file is too large to check.'
     if (error.status === 404) return 'This check does not exist or was deleted.'
+    // The API's own fixed wording: "try again tomorrow", "wait for your current check",
+    // a wrong login. Never document text.
+    if (error.status === 429 || error.status === 401 || error.status === 409 || error.status === 422) {
+      return error.message
+    }
+    if (error.status === 403) return 'Reload the page and try again.'
   }
   return 'Something went wrong. Try again.'
 }

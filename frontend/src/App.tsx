@@ -1,16 +1,73 @@
-import { useEffect } from 'react'
-import { parseRoute, useHash } from './lib/route'
+import { useEffect, useMemo } from 'react'
+import { AccountContext } from './components/account'
+import { Header } from './components/Header'
+import ui from './components/ui.module.css'
+import { useAuth } from './lib/auth'
+import { navigate, parseRoute, UPLOAD_HREF, useHash } from './lib/route'
+import { LoginScreen } from './login/LoginScreen'
 import { ReportScreen } from './report/ReportScreen'
 import { UploadScreen } from './upload/UploadScreen'
+import styles from './upload/UploadScreen.module.css'
 
 export default function App() {
+  const auth = useAuth()
   const route = parseRoute(useHash())
-  const key = route.name === 'report' ? route.id : 'upload'
+  const key = route.name === 'report' ? route.id : route.name
+  const signedIn = auth.state.status === 'signed-in' ? auth.state.me : null
+  const account = useMemo(
+    () => (signedIn ? { me: signedIn, logOut: () => void auth.logOut() } : null),
+    [signedIn, auth],
+  )
 
   useEffect(() => {
     window.scrollTo(0, 0)
     document.title = route.name === 'report' ? 'Report · PDF Gateway' : 'PDF Gateway'
   }, [key, route.name])
 
-  return route.name === 'report' ? <ReportScreen id={route.id} /> : <UploadScreen key="upload" />
+  if (auth.state.status === 'loading') {
+    return <div className={styles.screen} aria-busy="true" />
+  }
+  if (auth.state.status === 'unreachable') {
+    return (
+      <div className={styles.screen}>
+        <Header>{null}</Header>
+        <main className={styles.main}>
+          <h1 className={styles.title}>We couldn’t reach the checker</h1>
+          <div>
+            <button type="button" className={`${ui.button} ${ui.large} ${ui.primary}`} onClick={auth.retry}>
+              Try again
+            </button>
+          </div>
+        </main>
+      </div>
+    )
+  }
+  if (signedIn === null) {
+    return <LoginScreen key="login" onSignedIn={auth.signedIn} />
+  }
+  if (route.name === 'signup') {
+    if (signedIn.kind === 'user') return <GoTo href={UPLOAD_HREF} />
+    return (
+      <AccountContext.Provider value={account}>
+        <LoginScreen
+          key="signup"
+          guest
+          onSignedIn={(me) => {
+            auth.signedIn(me)
+            navigate(UPLOAD_HREF)
+          }}
+        />
+      </AccountContext.Provider>
+    )
+  }
+  return (
+    <AccountContext.Provider value={account}>
+      {route.name === 'report' ? <ReportScreen id={route.id} /> : <UploadScreen key="upload" />}
+    </AccountContext.Provider>
+  )
+}
+
+function GoTo({ href }: { href: string }) {
+  useEffect(() => navigate(href), [href])
+  return null
 }

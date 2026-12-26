@@ -13,10 +13,11 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from fastapi.concurrency import run_in_threadpool
 
-from app import errors
+from app import auth, errors, security
 from app.config import AppSettings, get_app_settings
 from app.db import Database, make_engine
 from app.filestore import make_store
+from app.limits import RequestLimit
 from app.routes import router
 from app.runner import ScanRunner
 from app.upload import MULTIPART_OVERHEAD, BodyLimit, keep_uploads_in_memory
@@ -60,6 +61,9 @@ def create_app(
         summary="Checks a PDF for differences between what a person sees and what a "
         "program extracts.",
         lifespan=lifespan,
+        docs_url="/docs" if settings.api_docs else None,
+        redoc_url=None,
+        openapi_url="/openapi.json" if settings.api_docs else None,
     )
     app.state.settings = settings
     app.state.scanner_settings = scanner_settings
@@ -67,7 +71,10 @@ def create_app(
     upload_max = scanner_settings.max_file_bytes + MULTIPART_OVERHEAD
     keep_uploads_in_memory(upload_max)
     app.add_middleware(BodyLimit, upload_paths=("/scans",), upload_max=upload_max)
+    app.add_middleware(RequestLimit, settings=settings)
+    security.install(app, settings)  # outermost: headers on every answer, even a 413 or 429
     errors.install(app)
+    app.include_router(auth.router)
     app.include_router(router)
     return app
 

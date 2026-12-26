@@ -1,8 +1,10 @@
 """Run PDF parsing in a separate process so a bad file cannot crash or hang the caller.
 
-Protocol: the worker gets the sending end of a pipe as its first argument and sends
-``("meta", page_count)``, then ``("page", result)`` per page, then ``("done",)``, or
-``("error", IntakeError)`` at any point.
+Protocol (``scanner/wire.py``, JSON and raw bytes, never pickle): the worker gets the
+sending end of a pipe as its first argument and sends ``meta`` (the page count), then
+one ``page`` per page, then ``done``, or ``error`` at any point. ``decode_page`` turns a
+page's JSON and byte frames into the caller's result and validates them; anything
+malformed fails closed.
 
 Time limits (fail closed, the worker is killed on any breach):
 - before ``meta``: ``base_timeout_s``
@@ -18,6 +20,7 @@ from collections.abc import Callable
 from multiprocessing.connection import wait as wait_for
 from typing import Any
 
+from scanner import wire
 from scanner.errors import IntakeError, RejectCode
 from scanner.limits import CPU_LIMIT_EXIT_CODES
 
@@ -32,6 +35,8 @@ def run_worker(
     page_timeout_s: float,
     total_timeout: Callable[[int], float],
     on_page: Callable[[int, int], None] | None = None,
+    decode_page: Callable[[Any, list[bytes]], Any] | None = None,
+    max_blob_bytes: int = 0,
 ) -> tuple[int, list[Any]]:
     """Run ``target`` in a child process; return ``(page_count, page_results)``."""
     receiver, sender = _CTX.Pipe(duplex=False)
@@ -56,27 +61,26 @@ def run_worker(
                 # The process ended without a reply: crashed, or stopped by a CPU limit.
                 raise _ended(proc)
             try:
-                msg = _receive(receiver)
-            except IntakeError as exc:
-                if exc.code == RejectCode.WORKER_CRASHED:
-                    raise _ended(proc) from None
-                raise
+                kind, data, blobs = wire.receive(receiver, max_blob_bytes)
+            except (EOFError, OSError):
+                raise _ended(proc) from None
+            except wire.ProtocolError:
+                raise _unexpected() from None
             last = time.monotonic()
-            kind = msg[0]
-            if kind == "meta":
-                page_count = int(msg[1])
+            if kind == "meta" and page_count is None and type(data) is int and data >= 0:
+                page_count = data
                 deadline = start + total_timeout(page_count)
                 gap = page_timeout_s
-            elif kind == "page" and page_count is not None:
-                results.append(msg[1])
+            elif kind == "page" and page_count is not None and len(results) < page_count:
+                results.append(_decode(decode_page, data, blobs))
                 if on_page:
                     on_page(len(results), page_count)
-            elif kind == "error" and isinstance(msg[1], IntakeError):
-                raise msg[1]
+            elif kind == "error":
+                raise _error(data)
             elif kind == "done" and page_count is not None and len(results) == page_count:
                 return page_count, results
             else:
-                raise IntakeError(RejectCode.INTERNAL_ERROR, "The reader sent an unexpected reply.")
+                raise _unexpected()
     finally:
         receiver.close()
         if proc.is_alive():
@@ -91,11 +95,27 @@ def _ended(proc: Any) -> IntakeError:
     return IntakeError(RejectCode.WORKER_CRASHED, "The reader stopped unexpectedly.")
 
 
-def _receive(receiver: Any) -> tuple[Any, ...]:  # Connection or PipeConnection (Windows)
+def _unexpected() -> IntakeError:
+    return IntakeError(RejectCode.INTERNAL_ERROR, "The reader sent an unexpected reply.")
+
+
+def _error(data: Any) -> IntakeError:
     try:
-        msg = receiver.recv()
-    except (EOFError, OSError):
-        raise IntakeError(RejectCode.WORKER_CRASHED, "The reader stopped unexpectedly.") from None
-    if not isinstance(msg, tuple) or not msg:
-        raise IntakeError(RejectCode.INTERNAL_ERROR, "The reader sent an unexpected reply.")
-    return msg
+        return wire.decode_error(data)
+    except wire.ProtocolError:
+        return _unexpected()
+
+
+def _decode(
+    decode_page: Callable[[Any, list[bytes]], Any] | None, data: Any, blobs: list[bytes]
+) -> Any:
+    if decode_page is None:
+        if blobs:
+            raise _unexpected()
+        return data
+    try:
+        return decode_page(data, blobs)
+    except IntakeError:
+        raise
+    except Exception:  # validation errors, wrong types, bad PNGs: never trusted
+        raise _unexpected() from None

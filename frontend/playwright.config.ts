@@ -20,6 +20,14 @@ export default defineConfig({
     {
       command: 'uv run uvicorn app.main:app --host 127.0.0.1 --port 8000',
       cwd: '../backend',
+      // Repeated runs from one address must not meet the hourly and daily limits.
+      env: {
+        ...(process.env as Record<string, string>),
+        GATEWAY_SCANS_PER_IP_HOUR: '1000',
+        GATEWAY_GUESTS_PER_IP_HOUR: '1000',
+        GATEWAY_SIGNUPS_PER_IP_HOUR: '1000',
+        GATEWAY_DAILY_SCAN_LIMIT: '1000',
+      },
       url: 'http://127.0.0.1:8000/health',
       reuseExistingServer: true,
       timeout: 120_000,

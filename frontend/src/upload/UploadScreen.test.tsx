@@ -2,7 +2,8 @@ import { act, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, it, vi } from 'vitest'
 import type { ScanDetail } from '../api/schema'
-import { LIMITS, SCAN_ID, apiError, listItem, mockApi, scan, twelvePageScan } from '../test/fixtures'
+import { AccountContext } from '../components/account'
+import { LIMITS, SCAN_ID, apiError, json, listItem, mockApi, scan, twelvePageScan } from '../test/fixtures'
 import { UploadScreen } from './UploadScreen'
 
 const pdf = (name = 'report.pdf', size = 2048) => new File([new Uint8Array(size)], name, { type: 'application/pdf' })
@@ -198,5 +199,44 @@ describe('upload screen: checked earlier', () => {
     const { container } = render(<UploadScreen />)
     expect(await screen.findByText('<img src=x onerror=alert(1)>.pdf')).toBeInTheDocument()
     expect(container.querySelector('img')).toBeNull()
+  })
+})
+
+describe('Daily limit', () => {
+  it('shows "try again tomorrow" in the drop zone, and offers a guest more by signing up', async () => {
+    mockApi({
+      'GET /limits': LIMITS,
+      'GET /scans': { scans: [] },
+      'POST /scans/sample': () =>
+        json(
+          { error: { code: 'daily_limit_account', message: 'You have used today’s checks. Try again tomorrow.' } },
+          429,
+        ),
+    })
+    const user = userEvent.setup()
+    render(
+      <AccountContext.Provider value={{ me: { kind: 'guest', email: null, via: 'cookie' }, logOut: () => {} }}>
+        <UploadScreen />
+      </AccountContext.Provider>,
+    )
+    await user.click(await screen.findByRole('button', { name: 'Try a sample' }))
+    expect(await screen.findByRole('heading', { name: 'Try again tomorrow' })).toBeInTheDocument()
+    expect(screen.getByText('You have used today’s checks. Try again tomorrow.')).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Sign up for more checks each day' })).toHaveAttribute('href', '#/signup')
+    expect(screen.queryByText('Choose a PDF')).not.toBeInTheDocument()
+  })
+
+  it('does not offer sign-up when the whole site is out of checks', async () => {
+    mockApi({
+      'GET /limits': LIMITS,
+      'GET /scans': { scans: [] },
+      'POST /scans/sample': () =>
+        json({ error: { code: 'daily_limit', message: 'Today’s checks are used up. Try again tomorrow.' } }, 429),
+    })
+    const user = userEvent.setup()
+    render(<UploadScreen />)
+    await user.click(await screen.findByRole('button', { name: 'Try a sample' }))
+    expect(await screen.findByRole('heading', { name: 'Try again tomorrow' })).toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: /Sign up/ })).not.toBeInTheDocument()
   })
 })

@@ -9,18 +9,19 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from fastapi.testclient import TestClient
 from sqlalchemy import func, text, update
 from sqlalchemy.exc import DBAPIError
 
+from app import auth, scans
 from app import runner as runner_module
-from app import scans
 from app.config import AppSettings
 from app.db import Database
 from app.filestore import page_key
 from app.filestore.local import LocalStore
 from app.models import Scan
 from scanner.models import ScanResult, Verdict
-from tests.api.conftest import AppFactory, wait_done
+from tests.api.conftest import AppFactory, sign_in, wait_done
 from tests.conftest import GENERATED
 
 PNG = b"\x89PNG\r\n\x1a\n"
@@ -132,9 +133,10 @@ def test_not_a_pdf_ends_blocked_with_the_reason(make_client: AppFactory) -> None
 
 
 def test_restart_fails_scans_that_were_running(make_client: AppFactory, db: Database) -> None:
-    queued = scans.create(db, "a.pdf", 10, "0" * 32, queued=True)
-    checking = scans.create(db, "b.pdf", 10, "1" * 32, queued=False)
-    client = make_client()  # startup of the background runner
+    owner = auth.create_guest(db)
+    queued = scans.create(db, "a.pdf", 10, "0" * 32, queued=True, owner_id=owner)
+    checking = scans.create(db, "b.pdf", 10, "1" * 32, queued=False, owner_id=owner)
+    client = make_client(account=owner)  # startup of the background runner
     for scan_id in (queued, checking):
         body = client.get(f"/scans/{scan_id}").json()
         assert body["status"] == "failed"
@@ -145,8 +147,9 @@ def test_restart_fails_scans_that_were_running(make_client: AppFactory, db: Data
 def test_inline_startup_leaves_other_requests_scans_alone(
     make_client: AppFactory, db: Database
 ) -> None:
-    checking = scans.create(db, "b.pdf", 10, "1" * 32, queued=False)
-    client = make_client(runner="inline")
+    owner = auth.create_guest(db)
+    checking = scans.create(db, "b.pdf", 10, "1" * 32, queued=False, owner_id=owner)
+    client = make_client(runner="inline", account=owner)
     assert client.get(f"/scans/{checking}").json()["status"] == "checking"
 
 
@@ -154,7 +157,7 @@ def test_a_scan_that_stopped_saving_progress_is_failed(
     make_client: AppFactory, db: Database
 ) -> None:
     client = make_client(runner="inline")
-    scan_id = scans.create(db, "b.pdf", 10, "1" * 32, queued=False)
+    scan_id = scans.create(db, "b.pdf", 10, "1" * 32, queued=False, owner_id=client.account)
     _set(db, scan_id, updated_at=func.now() - timedelta(hours=1))
     body = client.get(f"/scans/{scan_id}").json()
     assert body["status"] == "failed" and body["error"]["code"] == "stalled"
@@ -163,7 +166,7 @@ def test_a_scan_that_stopped_saving_progress_is_failed(
 
 
 def test_busy_runner_refuses_more_scans(
-    make_client: AppFactory, monkeypatch: pytest.MonkeyPatch
+    make_client: AppFactory, db: Database, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     release = threading.Event()
     started = threading.Event()
@@ -178,16 +181,22 @@ def test_busy_runner_refuses_more_scans(
     files = {"file": ("a.pdf", b"%PDF-1.4", "application/pdf")}
     first = client.post("/scans", files=files).json()
     assert started.wait(10)
-    second = client.post("/scans", files=files).json()
-    third = client.post("/scans", files=files)
+    # One active check per account, so the others come from other guests.
+    other = client.app  # same app, other sessions
+    second_client = TestClient(other, base_url="https://testserver")
+    sign_in(second_client, db, auth.create_guest(db))
+    third_client = TestClient(other, base_url="https://testserver")
+    sign_in(third_client, db, auth.create_guest(db))
+    second = second_client.post("/scans", files=files).json()
+    third = third_client.post("/scans", files=files)
     assert third.status_code == 503 and third.json()["error"]["code"] == "busy"
     # While running, the scan has no verdict and cannot be deleted.
     running = client.get(f"/scans/{first['id']}").json()
     assert running["status"] == "checking" and running["verdict"] is None
     assert client.delete(f"/scans/{first['id']}").status_code == 409
     release.set()
-    for scan in (first, second):
-        body = wait_done(client, scan["id"])
+    for c, scan in ((client, first), (second_client, second)):
+        body = wait_done(c, scan["id"])
         assert body["status"] == "failed" and body["error"]["code"] == "internal_error"
 
 
@@ -217,9 +226,11 @@ def test_database_refuses_a_verdict_before_done(db: Database) -> None:
 # --- delete, expiry, errors -------------------------------------------------------------------
 
 
-def _done_scan_with_files(db: Database, store: LocalStore, pages: int = 2) -> tuple[uuid.UUID, str]:
+def _done_scan_with_files(
+    db: Database, store: LocalStore, owner: uuid.UUID, pages: int = 2
+) -> tuple[uuid.UUID, str]:
     prefix = uuid.uuid4().hex
-    scan_id = scans.create(db, "a.pdf", 10, prefix, queued=False)
+    scan_id = scans.create(db, "a.pdf", 10, prefix, queued=False, owner_id=owner)
     result = ScanResult(
         scanner_version="t", sha256="0", size_bytes=1, page_count=pages,
         verdict=Verdict.PASSED, reasons=[],
@@ -235,7 +246,7 @@ def test_delete_removes_the_record_and_files(
 ) -> None:
     client = make_client()
     store = LocalStore(tmp_path / "files")
-    scan_id, prefix = _done_scan_with_files(db, store)
+    scan_id, prefix = _done_scan_with_files(db, store, client.account)
     assert client.get(f"/scans/{scan_id}/pages/2").content == PNG
     assert client.delete(f"/scans/{scan_id}").status_code == 204
     assert store.get(page_key(prefix, 1)) is None
@@ -249,8 +260,8 @@ def test_files_expire_then_records_are_purged(
 ) -> None:
     client = make_client()
     store = LocalStore(tmp_path / "files")
-    scan_id, prefix = _done_scan_with_files(db, store)
-    keep_id, keep_prefix = _done_scan_with_files(db, store)
+    scan_id, prefix = _done_scan_with_files(db, store, client.account)
+    keep_id, keep_prefix = _done_scan_with_files(db, store, client.account)
     _set(db, scan_id, created_at=func.now() - timedelta(hours=25))
 
     report = scans.cleanup(db, store, 24 * 3600, 30 * 86400)
@@ -280,7 +291,10 @@ def test_unknown_scan_is_404(make_client: AppFactory) -> None:
 
 def test_recent_list_is_newest_first_and_limited(make_client: AppFactory, db: Database) -> None:
     client = make_client(runner="inline")
-    ids = [scans.create(db, f"{n}.pdf", 10, "0" * 32, queued=False) for n in range(3)]
+    ids = [
+        scans.create(db, f"{n}.pdf", 10, "0" * 32, queued=False, owner_id=client.account)
+        for n in range(3)
+    ]
     for n, scan_id in enumerate(ids):
         _set(db, scan_id, created_at=func.now() - timedelta(minutes=10 - n))
     listed = client.get("/scans", params={"limit": 2}).json()["scans"]
@@ -297,10 +311,17 @@ def test_migrations_ran_in_the_throwaway_schema(db: Database, db_settings: AppSe
             text("SELECT table_name FROM information_schema.tables WHERE table_schema = :s"),
             {"s": schema},
         ).scalars()
-        assert set(tables) == {"scans", "alembic_version"}
+        assert set(tables) == {
+            "scans",
+            "accounts",
+            "sessions",
+            "api_keys",
+            "rate_counters",
+            "alembic_version",
+        }
         # schema is checked against ^[a-z_][a-z0-9_]*$ by AppSettings
         version = s.execute(text(f'SELECT version_num FROM "{schema}".alembic_version'))  # noqa: S608
-        assert version.scalar_one() == "0001"
+        assert version.scalar_one() == "0002"
 
 
 @pytest.mark.tesseract

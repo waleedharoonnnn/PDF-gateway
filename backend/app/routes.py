@@ -1,4 +1,9 @@
-"""HTTP routes. Scan ids are random UUIDs. Login and per-user access come in batch 7."""
+"""HTTP routes. Scan ids are random UUIDs.
+
+Every scan route needs a caller (a guest, a user, or an API key; see app/auth.py) and
+sees only that caller's scans: another account's scan answers 404, like a missing one.
+New checks are counted against the rate and daily limits (app/limits.py).
+"""
 
 from __future__ import annotations
 
@@ -12,7 +17,9 @@ from fastapi import APIRouter, File, Query, Request, Response, UploadFile
 from fastapi import Path as PathParam
 from fastapi.concurrency import run_in_threadpool
 
+from app import limits as rate_limits
 from app import scans
+from app.auth import CurrentPrincipal, Principal
 from app.config import RunnerMode
 from app.errors import ApiError
 from app.filestore import page_key, text_key
@@ -39,7 +46,7 @@ SAMPLE_NAME = "sample-12-pages.pdf"
 PageNumber = Annotated[int, PathParam(ge=1, le=9999)]
 
 ERRORS: dict[int | str, dict[str, Any]] = {
-    code: {"model": ErrorResponse} for code in (404, 409, 410, 413, 422, 500, 503)
+    code: {"model": ErrorResponse} for code in (401, 403, 404, 409, 410, 413, 422, 429, 500, 503)
 }
 
 router = APIRouter(responses=ERRORS)
@@ -52,8 +59,8 @@ def runner(request: Request) -> ScanRunner:
     return found
 
 
-def _scan_or_404(r: ScanRunner, scan_id: uuid.UUID) -> Scan:
-    scan = scans.get(r.db, scan_id, r.settings.scan_stale_after_s)
+def _scan_or_404(r: ScanRunner, scan_id: uuid.UUID, owner: Principal) -> Scan:
+    scan = scans.get(r.db, scan_id, r.settings.scan_stale_after_s, owner.account_id)
     if scan is None:
         raise ApiError(404, "scan_not_found", "This check does not exist or was deleted.")
     return scan
@@ -102,18 +109,35 @@ def detail(scan: Scan, r: ScanRunner) -> ScanDetail:
     )
 
 
-async def _submit(r: ScanRunner, name: str, data: bytes, response: Response) -> ScanDetail:
-    scan_id = await run_in_threadpool(r.submit, name, data)
+def _allow_new_scan(request: Request, r: ScanRunner, owner: Principal) -> None:
+    if scans.active_count(r.db, owner.account_id) > 0:
+        raise ApiError(
+            429, "one_at_a_time", "Wait for your current check to finish, then try again."
+        )
+    rate_limits.check_scan_allowed(
+        r.db,
+        r.settings,
+        str(owner.account_id),
+        owner.is_guest,
+        rate_limits.client_key(request),
+    )
+
+
+async def _submit(
+    r: ScanRunner, name: str, data: bytes, response: Response, owner: Principal
+) -> ScanDetail:
+    scan_id = await run_in_threadpool(r.submit, name, data, owner.account_id)
     del data
     if r.settings.runner == RunnerMode.INLINE:
         response.status_code = 200
-    return detail(await run_in_threadpool(_scan_or_404, r, scan_id), r)
+    return detail(await run_in_threadpool(_scan_or_404, r, scan_id, owner), r)
 
 
 @router.post("/scans", status_code=202, response_model=ScanDetail, tags=["scans"])
 async def create_scan(
     request: Request,
     response: Response,
+    owner: CurrentPrincipal,
     file: Annotated[UploadFile, File(description="The PDF to check")],
 ) -> ScanDetail:
     """Upload a PDF. Returns 202 with the new scan while it is checked in the background
@@ -121,26 +145,37 @@ async def create_scan(
     too large, encrypted or damaged are not refused here: their scan ends BLOCKED, with
     the reason."""
     r = runner(request)
+    await run_in_threadpool(_allow_new_scan, request, r, owner)
     name = clean_file_name(file.filename)
     data = await file.read()
     await file.close()
-    return await _submit(r, name, data, response)
+    return await _submit(r, name, data, response, owner)
 
 
 @router.post("/scans/sample", status_code=202, response_model=ScanDetail, tags=["scans"])
-async def create_sample_scan(request: Request, response: Response) -> ScanDetail:
+async def create_sample_scan(
+    request: Request, response: Response, owner: CurrentPrincipal
+) -> ScanDetail:
     """Check the bundled 12-page sample (two pages have differences)."""
     r = runner(request)
-    return await _submit(r, SAMPLE_NAME, SAMPLE.read_bytes(), response)
+    await run_in_threadpool(_allow_new_scan, request, r, owner)
+    return await _submit(r, SAMPLE_NAME, SAMPLE.read_bytes(), response, owner)
 
 
 @router.get("/scans", response_model=ScanList, tags=["scans"])
 def list_scans(
-    request: Request, limit: Annotated[int | None, Query(ge=1, le=100)] = None
+    request: Request,
+    owner: CurrentPrincipal,
+    limit: Annotated[int | None, Query(ge=1, le=100)] = None,
 ) -> ScanList:
-    """Recent checks, newest first."""
+    """Your recent checks, newest first."""
     r = runner(request)
-    rows = scans.recent(r.db, limit or r.settings.recent_scans_limit, r.settings.scan_stale_after_s)
+    rows = scans.recent(
+        r.db,
+        limit or r.settings.recent_scans_limit,
+        r.settings.scan_stale_after_s,
+        owner.account_id,
+    )
     return ScanList(
         scans=[
             ScanListItem(
@@ -159,10 +194,10 @@ def list_scans(
 
 
 @router.get("/scans/{scan_id}", response_model=ScanDetail, tags=["scans"])
-def get_scan(request: Request, scan_id: uuid.UUID) -> ScanDetail:
+def get_scan(request: Request, scan_id: uuid.UUID, owner: CurrentPrincipal) -> ScanDetail:
     """Status and progress; the verdict, findings and safe text once status is "done"."""
     r = runner(request)
-    return detail(_scan_or_404(r, scan_id), r)
+    return detail(_scan_or_404(r, scan_id, owner), r)
 
 
 def _page_file(r: ScanRunner, scan: Scan, n: int, key: str) -> bytes:
@@ -182,10 +217,12 @@ def _page_file(r: ScanRunner, scan: Scan, n: int, key: str) -> bytes:
     responses={200: {"content": {"image/png": {}}, "description": "The rendered page"}},
     tags=["pages"],
 )
-def get_page_image(request: Request, scan_id: uuid.UUID, n: PageNumber) -> Response:
+def get_page_image(
+    request: Request, scan_id: uuid.UUID, n: PageNumber, owner: CurrentPrincipal
+) -> Response:
     """The rendered page as PNG, at display size."""
     r = runner(request)
-    scan = _scan_or_404(r, scan_id)
+    scan = _scan_or_404(r, scan_id, owner)
     data = _page_file(r, scan, n, page_key(scan.files_prefix, n))
     return Response(
         data,
@@ -195,20 +232,22 @@ def get_page_image(request: Request, scan_id: uuid.UUID, n: PageNumber) -> Respo
 
 
 @router.get("/scans/{scan_id}/pages/{n}/text", response_model=PageText, tags=["pages"])
-def get_page_text(request: Request, scan_id: uuid.UUID, n: PageNumber) -> PageText:
+def get_page_text(
+    request: Request, scan_id: uuid.UUID, n: PageNumber, owner: CurrentPrincipal
+) -> PageText:
     """What the file says on page ``n``: each extractor's text and word boxes."""
     r = runner(request)
-    scan = _scan_or_404(r, scan_id)
+    scan = _scan_or_404(r, scan_id, owner)
     raw = _page_file(r, scan, n, text_key(scan.files_prefix))
     pages = json.loads(raw)["pages"]
     return PageText.model_validate(pages[n - 1])
 
 
 @router.delete("/scans/{scan_id}", status_code=204, tags=["scans"])
-def delete_scan(request: Request, scan_id: uuid.UUID) -> Response:
+def delete_scan(request: Request, scan_id: uuid.UUID, owner: CurrentPrincipal) -> Response:
     """Delete a check, its page images and the file's words."""
     r = runner(request)
-    scan = _scan_or_404(r, scan_id)
+    scan = _scan_or_404(r, scan_id, owner)
     if scan.status in (ScanStatus.QUEUED, ScanStatus.CHECKING):
         raise ApiError(409, "still_checking", "This file is still being checked.")
     if scan.page_images > 0 and scan.files_deleted_at is None:

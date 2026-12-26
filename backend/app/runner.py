@@ -27,13 +27,13 @@ from concurrent.futures import ThreadPoolExecutor
 
 from PIL import Image
 
-from app import scans
+from app import auth, scans
 from app.config import AppSettings, RunnerMode
 from app.db import Database
 from app.errors import ApiError, log_exception
 from app.filestore import FileStore, StorageError, new_prefix, page_key, scan_keys, text_key
 from app.models import ScanStepName
-from scanner.cache import MemoryCache
+from scanner.cache import MemoryCache, ScopedCache
 from scanner.config import ScannerSettings
 from scanner.models import InspectResult, Progress, ScanResult, ScanStep
 from scanner.scan import scan_pdf
@@ -176,7 +176,8 @@ class ScanRunner:
         self.scanner_settings = scanner_settings
         self.db = db
         self.store = store
-        # OCR results are kept in memory per process (batch 7 makes this per user).
+        # OCR results are kept in memory per process, and each account sees only its own
+        # entries (ScopedCache), so timing never tells whether someone else checked a file.
         self.cache = MemoryCache(scanner_settings.ocr_cache_entries)
         self._lock = threading.Lock()
         self._waiting: set[uuid.UUID] = set()
@@ -210,6 +211,17 @@ class ScanRunner:
 
     def cleanup(self) -> None:
         try:
+            done = auth.cleanup(self.db)
+            if done.sessions or done.guests or done.counters:
+                log.info(
+                    "cleanup: %d sessions, %d guests, %d counters expired",
+                    done.sessions,
+                    done.guests,
+                    done.counters,
+                )
+        except Exception as exc:  # retried after the next scan
+            log_exception("account cleanup failed", exc)
+        try:
             report = scans.cleanup(
                 self.db,
                 self.store,
@@ -227,12 +239,15 @@ class ScanRunner:
 
     # --- scans ------------------------------------------------------------------------
 
-    def submit(self, file_name: str, data: bytes) -> uuid.UUID:
+    def submit(self, file_name: str, data: bytes, owner_id: uuid.UUID) -> uuid.UUID:
         """Start a scan. Background mode returns at once; inline mode returns when done."""
         prefix = new_prefix()
+        cache = ScopedCache(self.cache, str(owner_id))
         if self._executor is None:
-            scan_id = scans.create(self.db, file_name, len(data), prefix, queued=False)
-            self._run(scan_id, prefix, data)
+            scan_id = scans.create(
+                self.db, file_name, len(data), prefix, queued=False, owner_id=owner_id
+            )
+            self._run(scan_id, prefix, data, cache)
             return scan_id
         with self._lock:
             busy = len(self._waiting) + len(self._running)
@@ -241,18 +256,20 @@ class ScanRunner:
                 raise ApiError(
                     503, "busy", "Too many files are being checked. Try again in a few minutes."
                 )
-            scan_id = scans.create(self.db, file_name, len(data), prefix, queued=True)
+            scan_id = scans.create(
+                self.db, file_name, len(data), prefix, queued=True, owner_id=owner_id
+            )
             self._waiting.add(scan_id)
-        self._executor.submit(self._run, scan_id, prefix, data)
+        self._executor.submit(self._run, scan_id, prefix, data, cache)
         return scan_id
 
-    def _run(self, scan_id: uuid.UUID, prefix: str, data: bytes) -> None:
+    def _run(self, scan_id: uuid.UUID, prefix: str, data: bytes, cache: ScopedCache) -> None:
         with self._lock:
             self._waiting.discard(scan_id)
             self._running.add(scan_id)
         start = time.perf_counter()
         try:
-            self._scan(scan_id, prefix, data)
+            self._scan(scan_id, prefix, data, cache)
         finally:
             del data
             with self._lock:
@@ -260,7 +277,7 @@ class ScanRunner:
             log.info("scan %s ended after %.1f s", scan_id, time.perf_counter() - start)
             self.cleanup()
 
-    def _scan(self, scan_id: uuid.UUID, prefix: str, data: bytes) -> None:
+    def _scan(self, scan_id: uuid.UUID, prefix: str, data: bytes, cache: ScopedCache) -> None:
         files = PageFiles(self.store, prefix, self.settings.page_image_max_width)
         writer = ProgressWriter(self.db, scan_id, self.settings.heartbeat_s)
         writer.update(ScanStepName.OPENING, 0, 0)
@@ -270,7 +287,7 @@ class ScanRunner:
                 data,
                 self.scanner_settings,
                 on_progress=lambda p: writer.update(*progress_step(p)),
-                cache=self.cache,
+                cache=cache,
                 on_inspected=files.start,
             )
             writer.update(ScanStepName.SAVING, result.page_count, result.page_count)

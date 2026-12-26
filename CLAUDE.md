@@ -19,10 +19,10 @@ Read at the start of every session: `docs/project-context.md` (why and what was 
 ## Layout
 
 - `backend/scanner/`: the scanner package (no web code; usable from the CLI and reusable in AgentShield)
-- `backend/app/`: FastAPI app (batch 5): routes, runner, database (`models.py`, `scans.py`), file store (`filestore/`)
+- `backend/app/`: FastAPI app (batch 5): routes, runner, database (`models.py`, `scans.py`), file store (`filestore/`); batch 7: accounts and sessions (`auth.py`), rate and daily limits (`limits.py`), headers, CORS and the Origin check (`security.py`). See `docs/security.md`.
 - `backend/migrations/`: Alembic migrations (one per schema change; never edit an applied one)
 - `backend/tests/`: Python tests
-- `frontend/`: React + TypeScript + Vite (batch 6): `src/upload/`, `src/report/` (screens), `src/components/`, `src/lib/` (wording and logic, unit-tested), `src/api/` (client, hooks, generated types), `e2e/` (Playwright)
+- `frontend/`: React + TypeScript + Vite (batch 6): `src/login/`, `src/upload/`, `src/report/` (screens), `src/components/`, `src/lib/` (wording and logic, unit-tested), `src/api/` (client, hooks, generated types), `e2e/` (Playwright)
 - `tests/fixtures/`: shared sample PDFs (harmless content only; never copy third-party samples here)
 
 ## Commands

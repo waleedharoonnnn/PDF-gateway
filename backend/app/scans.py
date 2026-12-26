@@ -3,6 +3,9 @@
 Every write that moves a scan forward is guarded by its status, so a scan that already
 finished or failed can never be turned back into "checking", and a verdict is only ever
 written together with status "done".
+
+Reads take the owner (batch 7): a scan of another account is not found, exactly like a
+missing one.
 """
 
 from __future__ import annotations
@@ -34,9 +37,16 @@ SHUTDOWN = Failure("interrupted", "The check was cancelled because the service s
 
 
 def create(
-    db: Database, file_name: str, size_bytes: int, prefix: str, *, queued: bool
+    db: Database,
+    file_name: str,
+    size_bytes: int,
+    prefix: str,
+    *,
+    queued: bool,
+    owner_id: uuid.UUID | None = None,
 ) -> uuid.UUID:
     scan = Scan(
+        owner_id=owner_id,
         file_name=file_name,
         size_bytes=size_bytes,
         status=ScanStatus.QUEUED if queued else ScanStatus.CHECKING,
@@ -147,18 +157,43 @@ def is_stale(scan: Scan, stale_after_s: float) -> bool:
     return scan.updated_at < datetime.now(UTC) - timedelta(seconds=stale_after_s)
 
 
-def get(db: Database, scan_id: uuid.UUID, stale_after_s: float) -> Scan | None:
+def _load(db: Database, scan_id: uuid.UUID, owner_id: uuid.UUID | None) -> Scan | None:
     with db.session() as s:
         scan = s.get(Scan, scan_id)
-    if scan is not None and is_stale(scan, stale_after_s):
-        fail(db, [scan.id], STALLED)
-        with db.session() as s:
-            scan = s.get(Scan, scan_id)
+    if scan is None or (owner_id is not None and scan.owner_id != owner_id):
+        return None
     return scan
 
 
-def recent(db: Database, limit: int, stale_after_s: float) -> list[Scan]:
+def get(
+    db: Database, scan_id: uuid.UUID, stale_after_s: float, owner_id: uuid.UUID | None = None
+) -> Scan | None:
+    """``owner_id`` None: any owner (the runner and tests only; routes always pass one)."""
+    scan = _load(db, scan_id, owner_id)
+    if scan is not None and is_stale(scan, stale_after_s):
+        fail(db, [scan.id], STALLED)
+        scan = _load(db, scan_id, owner_id)
+    return scan
+
+
+def active_count(db: Database, owner_id: uuid.UUID) -> int:
+    with db.session() as s:
+        return int(
+            s.scalar(
+                select(func.count())
+                .select_from(Scan)
+                .where(Scan.owner_id == owner_id, Scan.status.in_(ACTIVE))
+            )
+            or 0
+        )
+
+
+def recent(
+    db: Database, limit: int, stale_after_s: float, owner_id: uuid.UUID | None = None
+) -> list[Scan]:
     query = select(Scan).order_by(Scan.created_at.desc(), Scan.id).limit(limit)
+    if owner_id is not None:
+        query = query.where(Scan.owner_id == owner_id)
     with db.session() as s:
         rows = list(s.scalars(query))
     stale = [r.id for r in rows if is_stale(r, stale_after_s)]

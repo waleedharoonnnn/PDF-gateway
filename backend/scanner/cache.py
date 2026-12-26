@@ -1,7 +1,9 @@
 """OCR result cache, keyed by file hash, page, scanner version, DPI and OCR engine.
 
 Batch 3 keeps results in memory only, so OCR text is never written to disk here.
-Batch 5 can provide another ``OcrCache`` (for example per user, see batch 7).
+Batch 7: the app wraps the shared cache in a ``ScopedCache`` per user, so a repeated
+file is only fast for the user who checked it before. Otherwise the time a check takes
+would tell one user whether someone else had already checked the same file.
 """
 
 from __future__ import annotations
@@ -59,3 +61,22 @@ class MemoryCache:
     def clear(self) -> None:
         with self._lock:
             self._items.clear()
+
+
+class ScopedCache:
+    """One user's view of a shared cache: keys are mixed with ``scope``."""
+
+    def __init__(self, inner: OcrCache, scope: str) -> None:
+        if not scope:
+            raise ValueError("a cache scope is required")
+        self._inner = inner
+        self._scope = scope
+
+    def _key(self, key: str) -> str:
+        return hashlib.sha256(f"{self._scope}|{key}".encode()).hexdigest()
+
+    def get(self, key: str) -> PageOcr | None:
+        return self._inner.get(self._key(key))
+
+    def put(self, key: str, value: PageOcr) -> None:
+        self._inner.put(self._key(key), value)

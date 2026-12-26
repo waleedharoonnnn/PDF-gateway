@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import secrets
 import time
+import uuid
 from collections.abc import Callable, Iterator
 from pathlib import Path
 from typing import Any
@@ -20,10 +21,11 @@ from alembic.config import Config
 from fastapi.testclient import TestClient
 from sqlalchemy import Engine, delete, text
 
+from app import auth
 from app.config import AppSettings
 from app.db import Database, make_engine
 from app.main import create_app
-from app.models import Scan
+from app.models import Account, RateCounter, Scan
 from scanner.config import ScannerSettings
 
 BACKEND = Path(__file__).resolve().parents[2]
@@ -65,6 +67,8 @@ def db(db_settings: AppSettings) -> Iterator[Database]:
         # Through the ORM, so the schema map sends it to the test schema. Raw SQL text
         # would not be mapped and would hit the app's public.scans.
         s.execute(delete(Scan))
+        s.execute(delete(Account))
+        s.execute(delete(RateCounter))
     yield database
     database.dispose()
 
@@ -76,20 +80,47 @@ def scanner_settings() -> ScannerSettings:
 
 AppFactory = Callable[..., TestClient]
 
+# Limits high enough that ordinary tests never meet them (tests/api/test_auth.py and
+# test_limits.py set their own).
+RELAXED = {
+    "requests_per_minute": 100_000,
+    "logins_per_ip_15min": 1000,
+    "logins_per_email_15min": 1000,
+    "signups_per_ip_hour": 1000,
+    "guests_per_ip_hour": 1000,
+    "scans_per_ip_hour": 1000,
+    "daily_scans_per_guest": 1000,
+    "daily_scans_per_user": 1000,
+    "daily_scan_limit": 1000,
+}
+
+
+def sign_in(client: TestClient, db: Database, account: uuid.UUID) -> None:
+    """Give ``client`` a session for ``account``, with its CSRF header."""
+    token = auth.create_session(db, account, 3600)
+    client.cookies.set(auth.SESSION_COOKIE, token)
+    client.headers[auth.CSRF_HEADER] = auth.csrf_for(token)
+    client.account = account  # type: ignore[attr-defined]
+
 
 @pytest.fixture
 def make_client(
     db: Database, db_settings: AppSettings, scanner_settings: ScannerSettings, tmp_path: Path
 ) -> Iterator[AppFactory]:
-    """``make_client(runner="inline", ...)`` starts the app (with its lifespan)."""
+    """``make_client(runner="inline", ...)`` starts the app (with its lifespan), signed in
+    as a new guest (``client.account``), or as ``account=<id>``, or nobody with
+    ``account=False``."""
     clients: list[TestClient] = []
 
     def factory(**overrides: Any) -> TestClient:
-        update = {"storage_dir": tmp_path / "files", **overrides}
+        account = overrides.pop("account", None)
+        update = {"storage_dir": tmp_path / "files", **RELAXED, **overrides}
         settings = db_settings.model_copy(update=update)
-        client = TestClient(create_app(settings, scanner_settings))
+        client = TestClient(create_app(settings, scanner_settings), base_url="https://testserver")
         client.__enter__()
         clients.append(client)
+        if account is not False:
+            sign_in(client, db, account or auth.create_guest(db))
         return client
 
     yield factory

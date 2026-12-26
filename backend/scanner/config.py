@@ -33,6 +33,9 @@ class ScannerSettings(BaseSettings):
     ocr_lang: str = Field(default="eng", pattern=r"^[A-Za-z0-9_]+(\+[A-Za-z0-9_]+)*$")
     ocr_psm: int = Field(default=3, ge=0, le=13)
     ocr_timeout_s: float = Field(default=60.0, gt=0)  # per page
+    # Memory limit for each Tesseract process (its CPU limit is ``ocr_timeout_s``). Applied
+    # whenever ``worker_limits_required`` is set, like the parsing worker's limits.
+    ocr_memory_mb: int = Field(default=1024, ge=64)
     # Parallel OCR processes. None: CPU cores minus one, between 1 and 4.
     ocr_workers: int | None = Field(default=None, ge=1, le=16)
     ocr_cache_entries: int = Field(default=256, ge=0)  # pages kept in memory; 0 disables

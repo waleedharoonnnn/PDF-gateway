@@ -466,6 +466,12 @@ def main(argv: list[str] | None = None) -> int:
         action="store_true",
         help="exit 1 on any miss, false alarm, blocked file or error",
     )
+    parser.add_argument(
+        "--fail-on-miss",
+        action="store_true",
+        help="exit 1 when an attack passes or a file ends in an error (for CI); false alarms"
+        " and blocked files are reported but do not fail",
+    )
     parser.add_argument("--quiet", action="store_true", help="no per-file progress lines")
     args = parser.parse_args(argv)
 
@@ -498,6 +504,8 @@ def main(argv: list[str] | None = None) -> int:
         args.json.write_text(to_json(results, cost), encoding="utf-8")
     print(report(results, cost))
     if args.strict and any(r.outcome not in ("detected", "passed", "as expected") for r in results):
+        return 1
+    if args.fail_on_miss and any(r.outcome in ("missed", "unexpected", "error") for r in results):
         return 1
     return 0
 

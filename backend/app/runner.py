@@ -194,7 +194,7 @@ class ScanRunner:
         if self._executor is not None:
             failed = scans.fail_all_active(self.db, scans.INTERRUPTED)
             if failed:
-                log.warning("marked %d interrupted scans as failed", failed)
+                log.warning("interrupted scans marked failed", extra={"count": failed})
         self.cleanup()
 
     def shutdown(self) -> None:
@@ -214,10 +214,12 @@ class ScanRunner:
             done = auth.cleanup(self.db)
             if done.sessions or done.guests or done.counters:
                 log.info(
-                    "cleanup: %d sessions, %d guests, %d counters expired",
-                    done.sessions,
-                    done.guests,
-                    done.counters,
+                    "expired accounts cleaned up",
+                    extra={
+                        "sessions": done.sessions,
+                        "guests": done.guests,
+                        "counters": done.counters,
+                    },
                 )
         except Exception as exc:  # retried after the next scan
             log_exception("account cleanup failed", exc)
@@ -230,9 +232,11 @@ class ScanRunner:
             )
             if report.files_deleted or report.scans_deleted:
                 log.info(
-                    "cleanup: files of %d scans deleted, %d old scans deleted",
-                    report.files_deleted,
-                    report.scans_deleted,
+                    "old scans cleaned up",
+                    extra={
+                        "files_deleted": report.files_deleted,
+                        "scans_deleted": report.scans_deleted,
+                    },
                 )
         except Exception as exc:  # retried after the next scan
             log_exception("cleanup failed", exc)
@@ -268,16 +272,26 @@ class ScanRunner:
             self._waiting.discard(scan_id)
             self._running.add(scan_id)
         start = time.perf_counter()
+        outcome = "failed"
         try:
-            self._scan(scan_id, prefix, data, cache)
+            outcome = self._scan(scan_id, prefix, data, cache)
         finally:
             del data
             with self._lock:
                 self._running.discard(scan_id)
-            log.info("scan %s ended after %.1f s", scan_id, time.perf_counter() - start)
+            # The one log line per scan: its id, duration and verdict, nothing else.
+            log.info(
+                "scan finished",
+                extra={
+                    "scan_id": scan_id,
+                    "duration_s": time.perf_counter() - start,
+                    "verdict": outcome,
+                },
+            )
             self.cleanup()
 
-    def _scan(self, scan_id: uuid.UUID, prefix: str, data: bytes, cache: ScopedCache) -> None:
+    def _scan(self, scan_id: uuid.UUID, prefix: str, data: bytes, cache: ScopedCache) -> str:
+        """Run one scan; return its verdict, or "failed"."""
         files = PageFiles(self.store, prefix, self.settings.page_image_max_width)
         writer = ProgressWriter(self.db, scan_id, self.settings.heartbeat_s)
         writer.update(ScanStepName.OPENING, 0, 0)
@@ -296,22 +310,22 @@ class ScanRunner:
             writer.close()
             log_exception("saving page files failed", exc)
             self._fail(scan_id, scans.STORAGE, files)
-            return
+            return "failed"
         except Exception as exc:
             writer.close()
             log_exception("scan failed", exc)
             self._fail(scan_id, scans.INTERNAL, files)
-            return
+            return "failed"
         writer.close()
         try:
             stored = scans.finish(self.db, scan_id, result, saved)
         except Exception as exc:
             log_exception("saving the result failed", exc)
             self._fail(scan_id, scans.INTERNAL, files)
-            return
+            return "failed"
         if not stored:  # failed meanwhile (stale) or deleted: keep no orphan files
             self._delete_files(files)
-        log.info("scan %s verdict %s", scan_id, result.verdict.value)
+        return result.verdict.value
 
     def _fail(self, scan_id: uuid.UUID, failure: scans.Failure, files: PageFiles) -> None:
         with contextlib.suppress(StorageError):  # already logged; delete what was saved

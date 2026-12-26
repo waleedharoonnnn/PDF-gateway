@@ -225,6 +225,17 @@ def test_outside_folder_end_to_end(
     assert all(f["timings"] for f in files)
 
 
+@pytest.mark.tesseract
+def test_fail_on_miss_fails_only_on_a_missed_attack(tmp_path: Path) -> None:
+    attacks, clean = tmp_path / "attacks", tmp_path / "clean"
+    attacks.mkdir()
+    clean.mkdir()
+    shutil.copy(GENERATED / "attack_invisible_mode7.pdf", clean / "a.pdf")  # a false alarm
+    assert ev.main(["--clean", str(clean), "--fail-on-miss", "--quiet"]) == 0
+    shutil.copy(GENERATED / "clean_single.pdf", attacks / "b.pdf")  # an attack that passes
+    assert ev.main(["--attacks", str(attacks), "--fail-on-miss", "--quiet"]) == 1
+
+
 def test_report_survives_any_character(settings: ScannerSettings) -> None:
     def odd(path: Path, s: ScannerSettings) -> ScanResult:
         result = fake_result(Verdict.NEEDS_REVIEW, [DifferenceType.EXTRA_TEXT])

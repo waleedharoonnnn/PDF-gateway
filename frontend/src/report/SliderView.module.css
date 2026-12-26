@@ -43,26 +43,29 @@
 }
 
 .sheet {
-  /* A whole page, its labels and the slider fit in the window: the width follows the
-     page's shape, with the height capped at the window minus about 220 px (never under
-     320 px). Both layers use the same rule, so they stay lined up. */
+  /* The part of the page with content (lib/geometry.ts focusBox), filling the box like the
+     design's text does. The width follows the crop's shape, with the height capped at the
+     window minus about 220 px (never under 320 px). Both layers use the same rule and the
+     same crop, so they stay lined up. */
   position: relative;
   width: min(100%, calc(max(320px, 100vh - 220px) * var(--ratio, 0.77)));
   margin: 0 auto;
-  box-sizing: border-box;
-  border: 1px solid var(--line);
+  overflow: hidden;
   background: var(--paper);
 }
 
 .fileSheet {
-  border-color: var(--line-dark);
   background: var(--ink);
 }
 
 .image {
+  position: absolute;
+  top: 0;
+  left: 0;
   display: block;
   width: 100%;
   height: 100%;
+  max-width: none;
 }
 
 .overlay {
@@ -165,4 +168,11 @@
 
 .gone p {
   margin: 0;
+}
+
+/* Phone: less padding beside the page, so the page gets the width. */
+@media (max-width: 640px) {
+  .side {
+    padding: 20px 16px 20px;
+  }
 }

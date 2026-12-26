@@ -1,20 +1,9 @@
 import type { ScanListItem } from '../api/schema'
-import ui from '../components/ui.module.css'
 import { reportHref } from '../lib/route'
 import { resultOf } from '../lib/views'
 import styles from './RecentChecks.module.css'
 
-export function RecentChecks({
-  scans,
-  failed,
-  onSample,
-  busy,
-}: {
-  scans: ScanListItem[] | null
-  failed: boolean
-  onSample: () => void
-  busy: boolean
-}) {
+export function RecentChecks({ scans, failed }: { scans: ScanListItem[] | null; failed: boolean }) {
   if (scans === null && !failed) return null // still loading: show nothing rather than jump
   if (failed) {
     return (
@@ -32,10 +21,7 @@ export function RecentChecks({
         <h2 id="recent-heading" className={styles.heading}>
           Nothing checked yet
         </h2>
-        <p className={styles.emptyText}>Try the sample to see what a report looks like.</p>
-        <button type="button" className={`${ui.button} ${ui.secondary}`} onClick={onSample} disabled={busy}>
-          Try a sample
-        </button>
+        <p className={styles.emptyText}>Your checks will appear here.</p>
       </section>
     )
   }

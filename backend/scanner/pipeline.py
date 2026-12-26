@@ -18,6 +18,7 @@ from scanner.extract import PageGeometry, failed
 from scanner.intake import OpenDocuments, check_bytes, open_documents
 from scanner.limits import apply_limits
 from scanner.models import Extractor, InspectResult, PageExtraction, PageInfo, PageResult
+from scanner.netblock import block_network
 from scanner.sandbox import run_worker
 
 # Parser libraries can quote document bytes in their log and warning messages.
@@ -133,6 +134,13 @@ def _worker(conn: Connection, data: bytes, settings_dump: dict[str, Any]) -> Non
             if settings.worker_limits_required:
                 raise IntakeError(
                     RejectCode.INTERNAL_ERROR, "Safety limits for the reader could not be applied."
+                ) from None
+        if settings.worker_block_network:
+            try:
+                block_network()
+            except Exception:
+                raise IntakeError(
+                    RejectCode.INTERNAL_ERROR, "The reader's network block could not be applied."
                 ) from None
         silence_parsers()
         docs = open_documents(data, settings)

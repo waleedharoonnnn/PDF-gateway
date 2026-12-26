@@ -1,0 +1,420 @@
+/* The start screen, from design/pdf-gateway-landing.html. Values are the design's. */
+.screen {
+  font-family: 'Schibsted Grotesk', system-ui, sans-serif;
+  font-variation-settings: normal;
+  font-size: 18px;
+  line-height: 1.5;
+  color: var(--ink);
+  background: var(--bg);
+}
+
+.screen a {
+  color: var(--ink);
+}
+
+.screen a:hover {
+  color: var(--muted);
+}
+
+.screen a:focus-visible,
+.screen button:focus-visible,
+.screen input:focus-visible {
+  outline: 3px solid var(--diff-line);
+  outline-offset: 4px;
+}
+
+/* ---- First section: name, question, buttons, the invoice ---- */
+
+.hero {
+  padding: 0 clamp(20px, 5vw, 80px) 88px;
+}
+
+.header {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px 32px;
+  padding: 26px 0;
+}
+
+.name {
+  font-size: 22px;
+  font-weight: 800;
+}
+
+.howLink {
+  font-size: 17px;
+  font-weight: 600;
+  padding: 10px 0;
+}
+
+.heroRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 56px 80px;
+  padding-top: 32px;
+}
+
+.heroText {
+  flex: 1 1 460px;
+  min-width: 0;
+}
+
+.title {
+  margin: 0;
+  font-size: clamp(52px, 7.4vw, 108px);
+  line-height: 0.96;
+  letter-spacing: -0.045em;
+  font-weight: 800;
+}
+
+.lead {
+  margin: 28px 0 36px;
+  max-width: 25em;
+  font-size: 22px;
+  line-height: 1.45;
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+
+.button {
+  font: 700 18px 'Schibsted Grotesk', sans-serif;
+  padding: 17px 28px;
+  border: 2px solid var(--ink);
+  border-radius: 0;
+  cursor: pointer;
+}
+
+.primary {
+  background: var(--ink);
+  color: var(--paper);
+}
+
+.secondary {
+  background: var(--paper);
+  color: var(--ink);
+}
+
+.button:disabled {
+  cursor: default;
+  opacity: 0.6;
+}
+
+/* Not in the design: shown only when "Continue as guest" fails. */
+.problem {
+  margin: 16px 0 0;
+  max-width: 25em;
+  color: var(--diff-text);
+  font-weight: 500;
+}
+
+.problem:empty {
+  display: none;
+}
+
+.sheetColumn {
+  flex: 1 1 340px;
+  min-width: 0;
+  max-width: 500px;
+  margin: 0 auto;
+}
+
+.sheet {
+  --lift: 78;
+  position: relative;
+  container-type: inline-size;
+  width: 100%;
+  aspect-ratio: 4 / 5;
+  transform: rotate(2deg);
+}
+
+.fileSide {
+  position: absolute;
+  inset: 0;
+  background: var(--ink);
+  color: var(--file-text);
+}
+
+.pageSide {
+  position: absolute;
+  inset: 0;
+  background: var(--paper);
+  clip-path: polygon(
+    0 0,
+    100% 0,
+    100% calc(100% - var(--lift) * 0.8%),
+    calc(100% - var(--lift) * 1%) 100%,
+    0 100%
+  );
+}
+
+/* The back of the lifted corner. */
+.fold {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(135deg, var(--line) 52%, var(--line-bg) 74%);
+  clip-path: polygon(
+    calc(100% - var(--lift) * 1%) 100%,
+    100% calc(100% - var(--lift) * 0.8%),
+    calc(100% - var(--lift) * 1%) calc(100% - var(--lift) * 0.8%)
+  );
+}
+
+.corner {
+  position: absolute;
+  right: 8cqw;
+  bottom: 8cqw;
+  text-align: right;
+}
+
+.fileLabel,
+.pageLabel {
+  font-size: 4cqw;
+  line-height: 1.3;
+}
+
+.fileLabel {
+  color: var(--file-muted);
+}
+
+.amount {
+  font-size: 9cqw;
+  line-height: 1.1;
+  font-weight: 800;
+  letter-spacing: -0.03em;
+}
+
+.fileSide .amount {
+  color: var(--file-text);
+}
+
+.mark {
+  display: inline-block;
+  line-height: 1;
+  background: var(--diff);
+  box-shadow:
+    0.1em 0 0 var(--diff),
+    -0.1em 0 0 var(--diff);
+}
+
+.invoice {
+  position: absolute;
+  left: 8cqw;
+  right: 8cqw;
+  top: 7cqw;
+  font-size: 3.7cqw;
+  line-height: 1.4;
+}
+
+.invoiceTitle {
+  font-size: 5cqw;
+  font-weight: 700;
+}
+
+.total {
+  font-size: 13.4cqw;
+  line-height: 1.1;
+  font-weight: 800;
+  letter-spacing: -0.045em;
+  margin: 5cqw 0 9cqw;
+  white-space: nowrap;
+}
+
+.item {
+  display: flex;
+  justify-content: space-between;
+  gap: 4cqw;
+  padding: 2.6cqw 0;
+  border-top: 1px solid var(--line);
+}
+
+.itemFirst {
+  border-top-color: var(--ink);
+}
+
+.liftLabel {
+  display: block;
+  margin-top: 34px;
+  font-weight: 600;
+}
+
+/* input.lift outranks the app's own input[type='range'] colour. */
+input.lift {
+  accent-color: var(--diff-line);
+  width: 100%;
+  height: 44px;
+  margin: 0;
+  cursor: grab;
+}
+
+/* ---- Second section: the four tricks ---- */
+
+.tricks {
+  background: var(--paper);
+  padding: 104px clamp(20px, 5vw, 80px);
+}
+
+.statement {
+  margin: 0;
+  max-width: 21em;
+  font-size: clamp(30px, 4vw, 56px);
+  line-height: 1.22;
+  letter-spacing: -0.025em;
+  font-weight: 600;
+}
+
+.highlight {
+  background: var(--bg);
+  box-decoration-break: clone;
+  -webkit-box-decoration-break: clone;
+  padding: 0 0.12em;
+}
+
+.trickGrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(250px, 1fr));
+  gap: 48px 32px;
+  margin-top: 88px;
+}
+
+.pair {
+  font-size: 27px;
+  line-height: 1.2;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+}
+
+.pairPage,
+.pairFile {
+  border: 2px solid var(--ink);
+  padding: 18px 16px;
+}
+
+.pairPage {
+  background: var(--paper);
+  margin-right: 24px;
+}
+
+.pairFile {
+  background: var(--ink);
+  color: var(--file-text);
+  margin: -2px 0 0 24px;
+}
+
+.pairLabel {
+  display: block;
+  font-size: 15px;
+  font-weight: 500;
+  letter-spacing: 0;
+}
+
+.pairFileLabel {
+  color: var(--file-muted);
+}
+
+.pairMark {
+  display: inline-block;
+  line-height: 1.1;
+  background: var(--diff);
+  box-shadow:
+    0.1em 0 0 var(--diff),
+    -0.1em 0 0 var(--diff);
+}
+
+.trickHow {
+  margin: 18px 0 0;
+  max-width: 19em;
+}
+
+.testLine {
+  margin: 64px 0 0;
+  max-width: 44em;
+  font-size: 20px;
+  text-wrap: balance;
+}
+
+/* ---- Third section: how it works and the three verdicts ---- */
+
+.how {
+  background: var(--bg);
+  color: var(--ink);
+  padding: 96px clamp(20px, 5vw, 80px);
+}
+
+/* Focus moves here from "How it works"; the link's outline already showed where. */
+.how:focus {
+  outline: none;
+}
+
+.howRow {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 48px 80px;
+}
+
+.howText,
+.verdicts {
+  flex: 1 1 380px;
+  min-width: 0;
+}
+
+.howTitle {
+  margin: 0 0 20px;
+  font-size: clamp(36px, 4.4vw, 62px);
+  line-height: 1.02;
+  letter-spacing: -0.035em;
+  font-weight: 800;
+  text-wrap: balance;
+}
+
+.howLead {
+  margin: 0;
+  max-width: 28em;
+  font-size: 20px;
+  color: var(--muted);
+}
+
+.verdict {
+  padding: 22px 0;
+  border-top: 1px solid var(--line-bg);
+}
+
+.verdict:first-child {
+  padding-top: 0;
+  border-top: 0;
+}
+
+.verdict:last-child {
+  padding-bottom: 0;
+}
+
+.verdictName {
+  margin: 0;
+  font-size: 28px;
+  line-height: 1.25;
+  font-weight: 700;
+}
+
+.verdictText {
+  margin: 4px 0 0;
+  color: var(--muted);
+}
+
+/* ---- Footer ---- */
+
+.footer {
+  background: var(--paper);
+  padding: 32px clamp(20px, 5vw, 80px);
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 40px;
+  justify-content: space-between;
+  font-size: 17px;
+  font-weight: 500;
+}

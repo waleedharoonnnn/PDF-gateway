@@ -15,7 +15,7 @@ from app.models import Account, AuthSession, RateCounter
 from scanner.models import ScanResult
 from tests.api.conftest import AppFactory
 
-PASSWORD = "correct horse battery"  # noqa: S105 (a test password)
+PASSWORD = "correct horse battery 42"  # noqa: S105 (a test password)
 
 
 @pytest.fixture

@@ -8,12 +8,13 @@ can quote file names or document text.
 from __future__ import annotations
 
 import logging
-import traceback
 
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from starlette.exceptions import HTTPException as StarletteHTTPException
+
+from app.logs import trace_of
 
 log = logging.getLogger("app")
 
@@ -64,8 +65,7 @@ def error_response(status: int, code: str, message: str) -> JSONResponse:
 
 def log_exception(where: str, exc: BaseException) -> None:
     """Log the exception type and frames, never its message."""
-    frames = "".join(traceback.format_tb(exc.__traceback__))
-    log.error("%s: %s\n%s", where, type(exc).__name__, frames)
+    log.error(where, extra={"error_type": type(exc).__name__, "trace": trace_of(exc)})
 
 
 async def _http_error(request: Request, exc: Exception) -> JSONResponse:

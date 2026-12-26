@@ -4,7 +4,8 @@ import { Header } from './components/Header'
 import ui from './components/ui.module.css'
 import { useAuth } from './lib/auth'
 import { navigate, parseRoute, UPLOAD_HREF, useHash } from './lib/route'
-import { LoginScreen } from './login/LoginScreen'
+import { SignInDialog } from './login/SignInDialog'
+import { StartScreen } from './login/StartScreen'
 import { ReportScreen } from './report/ReportScreen'
 import { UploadScreen } from './upload/UploadScreen'
 import styles from './upload/UploadScreen.module.css'
@@ -43,19 +44,23 @@ export default function App() {
     )
   }
   if (signedIn === null) {
-    return <LoginScreen key="login" onSignedIn={auth.signedIn} />
+    return <StartScreen key="start" onSignedIn={auth.signedIn} />
   }
   if (route.name === 'signup') {
+    // A guest who chose "Sign up": the pop-up over the upload screen. They keep their checks.
     if (signedIn.kind === 'user') return <GoTo href={UPLOAD_HREF} />
     return (
       <AccountContext.Provider value={account}>
-        <LoginScreen
-          key="signup"
-          guest
+        <div inert>
+          <UploadScreen key="upload" />
+        </div>
+        <SignInDialog
+          initialMode="signup"
           onSignedIn={(me) => {
             auth.signedIn(me)
             navigate(UPLOAD_HREF)
           }}
+          onClose={() => navigate(UPLOAD_HREF)}
         />
       </AccountContext.Provider>
     )

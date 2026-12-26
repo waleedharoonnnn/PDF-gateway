@@ -19,7 +19,8 @@ describe('upload screen: idle', () => {
     expect(screen.getByRole('heading', { level: 1, name: 'See what your AI will actually read' })).toBeInTheDocument()
     expect(screen.getByRole('heading', { name: 'Drop a PDF here' })).toBeInTheDocument()
     expect(await screen.findByText('10 MB and 30 pages at most.')).toBeInTheDocument()
-    expect(screen.getByText('Files stay on this computer')).toBeInTheDocument()
+    expect(await screen.findByText('PDF not stored · pages deleted after 24 h')).toBeInTheDocument()
+    expect(screen.queryByText('Files stay on this computer')).not.toBeInTheDocument()
     expect(screen.getByLabelText('Choose a PDF')).toHaveAttribute('type', 'file')
     expect(screen.getAllByRole('button', { pressed: false })).toHaveLength(3)
   })
@@ -62,11 +63,11 @@ describe('upload screen: idle', () => {
     mockApi({
       'GET /limits': LIMITS,
       'GET /scans': { scans: [] },
-      'POST /scans/sample': () => apiError(503, 'database_unavailable'),
+      'POST /scans': () => apiError(503, 'database_unavailable'),
     })
     const user = userEvent.setup()
     render(<UploadScreen />)
-    await user.click(screen.getAllByRole('button', { name: 'Try a sample' })[0])
+    await user.upload(screen.getByLabelText('Choose a PDF'), pdf())
     expect(await screen.findByText('We couldn’t reach the checker. Try again.')).toBeInTheDocument()
     expect(screen.getByRole('heading', { name: 'Drop a PDF here' })).toBeInTheDocument()
   })
@@ -115,10 +116,10 @@ describe('upload screen: checking', () => {
   })
 
   it('a passed file links to the report, with the "not true" note, in ink not red', async () => {
-    mockApi({ 'GET /limits': LIMITS, 'GET /scans': { scans: [] }, 'POST /scans/sample': scan({ file_name: 'sample.pdf' }) })
+    mockApi({ 'GET /limits': LIMITS, 'GET /scans': { scans: [] }, 'POST /scans': scan({ file_name: 'sample.pdf' }) })
     const user = userEvent.setup()
     render(<UploadScreen />)
-    await user.click(screen.getAllByRole('button', { name: 'Try a sample' })[0])
+    await user.upload(screen.getByLabelText('Choose a PDF'), pdf())
     expect(await screen.findByRole('heading', { name: 'The page and the file match' })).toBeInTheDocument()
     expect(screen.getByText('This doesn’t mean the content is true.')).toBeInTheDocument()
     expect(screen.getByRole('link', { name: 'See the report' })).toBeInTheDocument()
@@ -128,11 +129,11 @@ describe('upload screen: checking', () => {
     mockApi({
       'GET /limits': LIMITS,
       'GET /scans': { scans: [] },
-      'POST /scans/sample': scan({ verdict: 'blocked', pages: [], rejected: { code: 'encrypted', message: 'The file is password protected.' } }),
+      'POST /scans': scan({ verdict: 'blocked', pages: [], rejected: { code: 'encrypted', message: 'The file is password protected.' } }),
     })
     const user = userEvent.setup()
     render(<UploadScreen />)
-    await user.click(screen.getAllByRole('button', { name: 'Try a sample' })[0])
+    await user.upload(screen.getByLabelText('Choose a PDF'), pdf())
     expect(await screen.findByRole('heading', { name: 'We couldn’t check this file safely' })).toBeInTheDocument()
     expect(screen.getByText(/The file is password protected\./)).toBeInTheDocument()
   })
@@ -183,12 +184,13 @@ describe('upload screen: checked earlier', () => {
     expect(screen.queryByText(/sample data/)).not.toBeInTheDocument()
   })
 
-  it('with no history, hides the list and offers the sample', async () => {
+  it('with no history, hides the list and offers no sample', async () => {
     mockApi({ 'GET /limits': LIMITS, 'GET /scans': { scans: [] } })
     render(<UploadScreen />)
     expect(await screen.findByRole('heading', { name: 'Nothing checked yet' })).toBeInTheDocument()
     expect(screen.queryByRole('heading', { name: 'Checked earlier' })).not.toBeInTheDocument()
-    expect(screen.getAllByRole('button', { name: 'Try a sample' })).toHaveLength(2)
+    expect(screen.getByText('Your checks will appear here.')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Try a sample' })).not.toBeInTheDocument()
   })
 
   it('shows a file name as plain text, never as HTML', async () => {
@@ -207,7 +209,7 @@ describe('Daily limit', () => {
     mockApi({
       'GET /limits': LIMITS,
       'GET /scans': { scans: [] },
-      'POST /scans/sample': () =>
+      'POST /scans': () =>
         json(
           { error: { code: 'daily_limit_account', message: 'You have used today’s checks. Try again tomorrow.' } },
           429,
@@ -219,7 +221,7 @@ describe('Daily limit', () => {
         <UploadScreen />
       </AccountContext.Provider>,
     )
-    await user.click(await screen.findByRole('button', { name: 'Try a sample' }))
+    await user.upload(await screen.findByLabelText('Choose a PDF'), pdf())
     expect(await screen.findByRole('heading', { name: 'Try again tomorrow' })).toBeInTheDocument()
     expect(screen.getByText('You have used today’s checks. Try again tomorrow.')).toBeInTheDocument()
     expect(screen.getByRole('link', { name: 'Sign up for more checks each day' })).toHaveAttribute('href', '#/signup')
@@ -230,12 +232,12 @@ describe('Daily limit', () => {
     mockApi({
       'GET /limits': LIMITS,
       'GET /scans': { scans: [] },
-      'POST /scans/sample': () =>
+      'POST /scans': () =>
         json({ error: { code: 'daily_limit', message: 'Today’s checks are used up. Try again tomorrow.' } }, 429),
     })
     const user = userEvent.setup()
     render(<UploadScreen />)
-    await user.click(await screen.findByRole('button', { name: 'Try a sample' }))
+    await user.upload(await screen.findByLabelText('Choose a PDF'), pdf())
     expect(await screen.findByRole('heading', { name: 'Try again tomorrow' })).toBeInTheDocument()
     expect(screen.queryByRole('link', { name: /Sign up/ })).not.toBeInTheDocument()
   })

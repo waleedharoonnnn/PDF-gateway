@@ -395,6 +395,10 @@
       },
       "Limits": {
         "properties": {
+          "file_retention_hours": {
+            "title": "File Retention Hours",
+            "type": "number"
+          },
           "max_file_bytes": {
             "title": "Max File Bytes",
             "type": "integer"
@@ -411,7 +415,8 @@
         "required": [
           "max_file_mb",
           "max_file_bytes",
-          "max_pages"
+          "max_pages",
+          "file_retention_hours"
         ],
         "title": "Limits",
         "type": "object"

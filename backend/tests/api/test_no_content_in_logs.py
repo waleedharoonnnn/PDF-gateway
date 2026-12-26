@@ -43,3 +43,9 @@ def test_logs_hold_no_document_text_or_login_details(
     logged = caplog.text
     for marker in MARKERS:
         assert marker not in logged, f"{marker} was logged"
+    # One structured line per scan: its id, duration and verdict (batch 8).
+    finished = [r for r in caplog.records if r.getMessage() == "scan finished"]
+    by_id = {str(r.__dict__["scan_id"]): r for r in finished}
+    assert by_id[scan_id].__dict__["verdict"] in ("passed", "needs_review")
+    assert by_id[scan_id].__dict__["duration_s"] > 0
+    assert "blocked" in {r.__dict__["verdict"] for r in finished}

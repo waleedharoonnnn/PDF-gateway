@@ -126,3 +126,15 @@ export function matchNote(pages: readonly PageSummary[]): string | null {
   }
   return `${plural(matching, 'other page')} ${matching === 1 ? 'matches' : 'match'}.`
 }
+
+/**
+ * A difference card's one line on how (design.md section 7: the title, then one line on
+ * how). The scanner's explanation can run to several sentences; the card shows the first.
+ * A sentence ends at ".", "!" or "?" followed by a space and a capital, so "1,250.00" and
+ * "(ActualText)" stay whole.
+ */
+export function howLine(explanation: string): string {
+  const text = explanation.trim()
+  const end = text.search(/[.!?](?=\s+["“(]?[A-Z])/)
+  return end < 0 ? text : text.slice(0, end + 1)
+}

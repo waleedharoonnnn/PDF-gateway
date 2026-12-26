@@ -168,4 +168,4 @@ export function mockApi(given: Routes) {
   return { fn, calls }
 }
 
-export const LIMITS = { max_file_mb: 10, max_file_bytes: 10 * 1024 * 1024, max_pages: 30 }
+export const LIMITS = { max_file_mb: 10, max_file_bytes: 10 * 1024 * 1024, max_pages: 30, file_retention_hours: 24 }

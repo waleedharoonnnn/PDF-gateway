@@ -1,6 +1,7 @@
 {
   "name": "pdf-gateway-frontend",
   "private": true,
+  "license": "Apache-2.0",
   "version": "0.0.0",
   "type": "module",
   "scripts": {
@@ -16,6 +17,7 @@
   "dependencies": {
     "@fontsource-variable/bricolage-grotesque": "6.0.0",
     "@fontsource/courier-prime": "6.0.0",
+    "@fontsource/schibsted-grotesk": "6.0.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1"
   },

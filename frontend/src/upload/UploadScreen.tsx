@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { ApiError, errorText } from '../api/client'
 import { isRunning, useLimits, useRecentScans, useScan } from '../api/hooks'
 import type { ScanDetail } from '../api/schema'
-import { Header, LocalNote } from '../components/Header'
+import { FilesNote, Header } from '../components/Header'
 import { megabytes } from '../lib/format'
 import { checkFile, submit, type Source } from '../lib/submissions'
 import { RecentChecks } from './RecentChecks'
@@ -57,8 +57,6 @@ export function UploadScreen() {
     void start({ kind: 'file', file }, file.name)
   }
 
-  const onSample = () => void start({ kind: 'sample' }, 'the sample')
-
   const reset = () => {
     setStarted(null)
     setSource(null)
@@ -68,7 +66,7 @@ export function UploadScreen() {
   return (
     <div className={styles.screen}>
       <Header>
-        <LocalNote />
+        <FilesNote retentionHours={limits?.file_retention_hours ?? null} />
       </Header>
       <main className={styles.main}>
         <h1 ref={heading} tabIndex={-1} className={styles.title}>
@@ -83,9 +81,8 @@ export function UploadScreen() {
             limitReached={limitReached}
             pollError={pollError}
             onFile={onFile}
-            onSample={onSample}
             onRetry={() => {
-              if (source) void start(source, source.kind === 'file' ? source.file.name : 'the sample')
+              if (source) void start(source, source.file.name)
             }}
             onReset={reset}
             onReload={reload}
@@ -95,8 +92,6 @@ export function UploadScreen() {
         <RecentChecks
           scans={recent.scans}
           failed={recent.error !== null && recent.scans === null}
-          onSample={onSample}
-          busy={sending !== null || (scan !== null && isRunning(scan))}
         />
       </main>
     </div>

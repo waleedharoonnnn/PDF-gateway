@@ -260,7 +260,12 @@ def delete_scan(request: Request, scan_id: uuid.UUID, owner: CurrentPrincipal) -
 def limits(request: Request) -> Limits:
     """Upload limits, for the hint under the drop zone."""
     s = request.app.state.scanner_settings
-    return Limits(max_file_mb=s.max_file_mb, max_file_bytes=s.max_file_bytes, max_pages=s.max_pages)
+    return Limits(
+        max_file_mb=s.max_file_mb,
+        max_file_bytes=s.max_file_bytes,
+        max_pages=s.max_pages,
+        file_retention_hours=request.app.state.settings.file_retention_hours,
+    )
 
 
 @router.get("/health", response_model=Health, tags=["service"])

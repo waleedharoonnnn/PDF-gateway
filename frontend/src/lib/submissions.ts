@@ -4,13 +4,13 @@ import type { ScanDetail } from '../api/schema'
 // What each check in this tab was started from, so "Try again" can send it again. The
 // file stays in memory only: after a reload it is gone and "Try again" goes back to the
 // upload screen.
-export type Source = { kind: 'file'; file: File } | { kind: 'sample' }
+export type Source = { kind: 'file'; file: File }
 
 const sources = new Map<string, Source>()
 const MAX_SOURCES = 10
 
 export async function submit(source: Source): Promise<ScanDetail> {
-  const scan = source.kind === 'file' ? await api.createScan(source.file) : await api.createSampleScan()
+  const scan = await api.createScan(source.file)
   if (sources.size >= MAX_SOURCES) {
     const oldest = sources.keys().next().value
     if (oldest !== undefined) sources.delete(oldest)

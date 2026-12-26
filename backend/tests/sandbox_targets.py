@@ -128,3 +128,46 @@ def report_environment(conn: Connection) -> None:
     send(conn, "meta", 1)
     send(conn, "page", "DATABASE_URL" in os.environ)
     send(conn, "done")
+
+
+def netblock_probe(conn: Connection) -> None:
+    """Block the network, then report which kinds of socket could still be made."""
+    import socket
+
+    from scanner.netblock import block_network
+
+    applied = block_network()
+    results: dict[str, object] = {"applied": applied}
+    for name, family in (
+        ("inet", socket.AF_INET),
+        ("inet6", socket.AF_INET6),
+        ("unix", socket.AF_UNIX),
+    ):
+        try:
+            socket.socket(family, socket.SOCK_STREAM).close()
+            results[name] = "allowed"
+        except OSError as exc:
+            results[name] = exc.errno
+    try:
+        a, b = socket.socketpair()
+        a.close()
+        b.close()
+        results["socketpair"] = "allowed"
+    except OSError as exc:
+        results["socketpair"] = exc.errno
+    with open(os.devnull, "w") as f:  # ordinary files still work
+        f.write("x")
+    send(conn, "meta", 1)
+    send(conn, "page", results)
+    send(conn, "done")
+
+
+def failing_netblock(conn: Connection, data: bytes, settings_dump: dict[str, object]) -> None:
+    """The real worker, with a network block that cannot be applied."""
+    import scanner.pipeline as pipeline
+
+    def broken() -> bool:
+        raise RuntimeError("no seccomp here")
+
+    pipeline.block_network = broken  # type: ignore[assignment]
+    pipeline._worker(conn, data, settings_dump)

@@ -107,6 +107,8 @@ class Limits(BaseModel):
     max_file_mb: float
     max_file_bytes: int
     max_pages: int
+    # Page images and the file's words are deleted after this long (the PDF is never kept).
+    file_retention_hours: float
 
 
 class Health(BaseModel):

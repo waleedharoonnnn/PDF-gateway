@@ -89,3 +89,87 @@ export function placeWords(words: readonly Word[]): PlacedWord[] {
   // Keep the extractor's order (it is also the reading order screen readers get).
   return usable.map((w, i) => ({ ...(placed.get(w) as PlacedWord), key: String(i) }))
 }
+
+// The slider zooms to the part of the page that has something on it (design.md section 7:
+// the design fills its box with readable text). The crop is the union of what is drawn on
+// the page image (ink), every word the file has, and every difference, plus a margin, so
+// nothing visible and nothing flagged is ever cut off. Both sides use the same crop.
+
+const INK_LEVEL = 245 // a pixel darker than this (0-255) counts as drawn
+const MARGIN = 0.04 // of the page width, around the content
+const MIN_WIDTH = 0.6 // of the page width, so one short line is not blown up
+const MAX_RATIO = 1.6 // width / height, so one wide line does not become a thin strip
+
+/** The drawn part of a page image, in points, from RGBA pixels. Null for a blank page. */
+export function inkBounds(
+  data: Uint8ClampedArray,
+  pxWidth: number,
+  pxHeight: number,
+  page: Pick<PageText, 'width_pt' | 'height_pt'>,
+): BBox | null {
+  let left = pxWidth
+  let top = pxHeight
+  let right = -1
+  let bottom = -1
+  for (let y = 0; y < pxHeight; y++) {
+    for (let x = 0; x < pxWidth; x++) {
+      const i = (y * pxWidth + x) * 4
+      if (data[i + 3] < 16) continue // transparent
+      const level = 0.299 * data[i] + 0.587 * data[i + 1] + 0.114 * data[i + 2]
+      if (level >= INK_LEVEL) continue
+      if (x < left) left = x
+      if (x > right) right = x
+      if (y < top) top = y
+      if (y > bottom) bottom = y
+    }
+  }
+  if (right < 0) return null
+  const sx = page.width_pt / pxWidth
+  const sy = page.height_pt / pxHeight
+  return { x0: left * sx, y0: top * sy, x1: (right + 1) * sx, y1: (bottom + 1) * sy }
+}
+
+export function unionBoxes(boxes: readonly BBox[]): BBox | null {
+  const real = boxes.filter((b) => width(b) > 0 || height(b) > 0)
+  if (real.length === 0) return null
+  return {
+    x0: Math.min(...real.map((b) => b.x0)),
+    y0: Math.min(...real.map((b) => b.y0)),
+    x1: Math.max(...real.map((b) => b.x1)),
+    y1: Math.max(...real.map((b) => b.y1)),
+  }
+}
+
+/** Widen [lo, hi] to at least `size` around its middle, kept inside [0, limit]. */
+function widen(lo: number, hi: number, size: number, limit: number): [number, number] {
+  if (hi - lo >= size) return [lo, hi]
+  const mid = (lo + hi) / 2
+  let a = mid - size / 2
+  let b = mid + size / 2
+  if (a < 0) [a, b] = [0, size]
+  if (b > limit) [a, b] = [limit - size, limit]
+  return [Math.max(0, a), Math.min(limit, b)]
+}
+
+/** The part of the page to show: the content plus a margin, inside the page. The whole page
+ * when there is nothing to go by. */
+export function focusBox(page: Pick<PageText, 'width_pt' | 'height_pt'>, content: readonly BBox[]): BBox {
+  const W = page.width_pt
+  const H = page.height_pt
+  const whole = { x0: 0, y0: 0, x1: W, y1: H }
+  const inside = content
+    .map((b) => ({ x0: Math.max(0, b.x0), y0: Math.max(0, b.y0), x1: Math.min(W, b.x1), y1: Math.min(H, b.y1) }))
+    .filter((b) => b.x1 > b.x0 && b.y1 > b.y0)
+  const union = unionBoxes(inside)
+  if (!union) return whole
+  const m = MARGIN * W
+  let [x0, x1] = [Math.max(0, union.x0 - m), Math.min(W, union.x1 + m)]
+  let [y0, y1] = [Math.max(0, union.y0 - m), Math.min(H, union.y1 + m)]
+  ;[x0, x1] = widen(x0, x1, Math.min(W, MIN_WIDTH * W), W)
+  ;[y0, y1] = widen(y0, y1, Math.min(H, (x1 - x0) / MAX_RATIO), H)
+  return { x0, y0, x1, y1 }
+}
+
+export function boxViewBox(box: BBox): string {
+  return `${box.x0} ${box.y0} ${width(box)} ${height(box)}`
+}

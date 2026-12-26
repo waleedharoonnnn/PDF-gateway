@@ -25,6 +25,11 @@ class RunnerMode(StrEnum):
     INLINE = "inline"  # inside the upload request (Vercel functions)
 
 
+class LogFormat(StrEnum):
+    TEXT = "text"  # readable lines, for the laptop
+    JSON = "json"  # one JSON object per line, for servers and log collectors
+
+
 class DbPool(StrEnum):
     NULL = "null"  # open a connection per use: nothing keeps Neon awake between scans
     QUEUE = "queue"  # keep a few connections open (a local Postgres, or a busy server)
@@ -74,6 +79,10 @@ class AppSettings(BaseSettings):
     heartbeat_s: float = Field(default=60.0, ge=1)
 
     recent_scans_limit: int = Field(default=20, ge=1, le=100)
+
+    # --- Batch 8: logs (app/logs.py). Only allowlisted fields are ever written.
+    log_format: LogFormat = LogFormat.TEXT
+    log_level: str = Field(default="INFO", pattern=r"^(DEBUG|INFO|WARNING|ERROR)$")
 
     # --- Batch 7: accounts and sessions ----------------------------------------------
     # Cookies are Secure (sent over HTTPS only; browsers also allow them on

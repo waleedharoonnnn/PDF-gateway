@@ -1,16 +1,23 @@
 import { describe, expect, it } from 'vitest'
 import { finding, listItem, page, safe, scan, twelvePageScan } from '../test/fixtures'
 import { orderFindings, groupFindings, pageFor, stepFinding, boxesOn } from './findings'
-import { differencesOnPages, listPages, megabytes, plural } from './format'
-import { placeWords, placedExtraction, textExtraction } from './geometry'
+import { differencesOnPages, filesNote, listPages, megabytes, plural } from './format'
+import { boxViewBox, focusBox, inkBounds, placeWords, placedExtraction, textExtraction, unionBoxes } from './geometry'
 import { isMatch, pageKind, pageLabel, pageTag } from './pages'
+import { passwordRules, signInProblem, signUpProblem } from './passwords'
 import { parseRoute, reportHref } from './route'
 import { copyText, parseSafeText } from './safeText'
 import { checkFile } from './submissions'
-import { TITLES, matchNote, reportHeadline, reviewNotes } from './summary'
+import { TITLES, howLine, matchNote, reportHeadline, reviewNotes } from './summary'
 import { finishedTitle, limitsHint, positionText, resultOf, stepViews } from './views'
 
 describe('format', () => {
+  it('says what happens to the file, with the hours from the API', () => {
+    expect(filesNote(24)).toBe('PDF not stored · pages deleted after 24 h')
+    expect(filesNote(1.5)).toBe('PDF not stored · pages deleted after 1.5 h')
+    expect(filesNote(null)).toBe('PDF not stored')
+  })
+
   it('pluralizes', () => {
     expect(plural(1, 'difference')).toBe('1 difference')
     expect(plural(3, 'difference')).toBe('3 differences')
@@ -269,7 +276,7 @@ describe('views', () => {
   })
 
   it('writes the limits hint and slider position', () => {
-    expect(limitsHint({ max_file_mb: 10, max_file_bytes: 1, max_pages: 30 })).toBe('10 MB and 30 pages at most.')
+    expect(limitsHint({ max_file_mb: 10, max_file_bytes: 1, max_pages: 30, file_retention_hours: 24 })).toBe('10 MB and 30 pages at most.')
     expect(limitsHint(null)).toBe('')
     expect(positionText(36)).toBe('36% page, 64% file')
   })
@@ -296,5 +303,119 @@ describe('file check before upload', () => {
     expect(checkFile(file('a.png', 'image/png', 10), 100, '1 MB')).toMatch(/isn’t a PDF/)
     expect(checkFile(file('a.pdf', 'application/pdf', 0), 100, '1 MB')).toBe('This file is empty.')
     expect(checkFile(file('a.pdf', 'application/pdf', 101), 100, '10 MB')).toBe('This file is larger than 10 MB.')
+  })
+})
+
+describe('zoom to the content (design.md section 7)', () => {
+  const LETTER = { width_pt: 612, height_pt: 792 }
+
+  it('finds the drawn part of a page image, in page units', () => {
+    // 10 x 10 white pixels with two dark ones at (2, 3) and (6, 7)
+    const data = new Uint8ClampedArray(10 * 10 * 4).fill(255)
+    for (const [x, y] of [[2, 3], [6, 7]]) data.set([20, 20, 20, 255], (y * 10 + x) * 4)
+    expect(inkBounds(data, 10, 10, { width_pt: 100, height_pt: 200 })).toEqual({ x0: 20, y0: 60, x1: 70, y1: 160 })
+  })
+
+  it('ignores near-white and transparent pixels, and says null for a blank page', () => {
+    const data = new Uint8ClampedArray(4 * 4 * 4).fill(255)
+    data.set([250, 250, 250, 255], 0) // near white
+    data.set([0, 0, 0, 0], 4) // transparent black
+    expect(inkBounds(data, 4, 4, LETTER)).toBeNull()
+  })
+
+  it('joins boxes, and has nothing to join when empty', () => {
+    expect(unionBoxes([{ x0: 10, y0: 20, x1: 30, y1: 40 }, { x0: 5, y0: 25, x1: 50, y1: 35 }])).toEqual({ x0: 5, y0: 20, x1: 50, y1: 40 })
+    expect(unionBoxes([])).toBeNull()
+  })
+
+  it('shows the whole page when there is nothing to go by', () => {
+    expect(focusBox(LETTER, [])).toEqual({ x0: 0, y0: 0, x1: 612, y1: 792 })
+  })
+
+  it('crops a page of text to the text plus a margin, so the words come out larger', () => {
+    const crop = focusBox(LETTER, [{ x0: 72, y0: 72, x1: 540, y1: 400 }])
+    const m = 0.04 * 612
+    expect(crop.x0).toBeCloseTo(72 - m)
+    expect(crop.x1).toBeCloseTo(540 + m)
+    expect(crop.y0).toBeCloseTo(72 - m)
+    expect(crop.y1).toBeCloseTo(400 + m)
+    expect(boxViewBox({ x0: 1, y0: 2, x1: 11, y1: 22 })).toBe('1 2 10 20')
+  })
+
+  it('never blows one short line up past 60% of the page width or into a thin strip', () => {
+    const crop = focusBox(LETTER, [{ x0: 100, y0: 200, x1: 180, y1: 212 }])
+    expect(crop.x1 - crop.x0).toBeCloseTo(0.6 * 612)
+    expect((crop.x1 - crop.x0) / (crop.y1 - crop.y0)).toBeLessThanOrEqual(1.6 + 1e-9)
+    // still contains the line, and stays on the page
+    expect(crop.x0).toBeLessThanOrEqual(100)
+    expect(crop.x1).toBeGreaterThanOrEqual(180)
+    expect(crop.y0).toBeLessThanOrEqual(200)
+    expect(crop.y1).toBeGreaterThanOrEqual(212)
+    expect(crop.x0).toBeGreaterThanOrEqual(0)
+  })
+
+  it('keeps everything flagged in view, and clamps boxes that run off the page', () => {
+    const crop = focusBox(LETTER, [
+      { x0: 72, y0: 72, x1: 300, y1: 100 },
+      { x0: 400, y0: 700, x1: 900, y1: 760 }, // a difference partly off the page
+    ])
+    expect(crop.x0).toBeLessThanOrEqual(72)
+    expect(crop.y1).toBeGreaterThanOrEqual(760)
+    expect(crop.x1).toBeLessThanOrEqual(612)
+    expect(crop.y1).toBeLessThanOrEqual(792)
+  })
+})
+
+describe('difference cards: one line on how (design.md section 7)', () => {
+  it('keeps the first sentence', () => {
+    expect(
+      howLine(
+        'A program reading this file gets words that a person looking at the page never sees. Numbers, dates, negations and approve or reject words can reverse the meaning.',
+      ),
+    ).toBe('A program reading this file gets words that a person looking at the page never sees.')
+  })
+
+  it('does not split inside numbers or brackets', () => {
+    expect(howLine('This place carries a hidden label (ActualText). Programs use it.')).toBe(
+      'This place carries a hidden label (ActualText).',
+    )
+    expect(howLine('The total changes from 1,250.00 to 7,250.00 here.')).toBe('The total changes from 1,250.00 to 7,250.00 here.')
+  })
+
+  it('keeps a text with one sentence, or none, as it is', () => {
+    expect(howLine('The font draws one word and stores another.')).toBe('The font draws one word and stores another.')
+    expect(howLine('  no full stop ')).toBe('no full stop')
+  })
+})
+
+describe('password rules (the same list the server checks)', () => {
+  const met = (password: string, email = 'ana@example.com') =>
+    Object.fromEntries(passwordRules(password, email).map((r) => [r.id, r.met]))
+
+  it('ticks each rule on its own', () => {
+    expect(met('')).toEqual({ length: false, letter: false, number: false, email: false })
+    expect(met('abcdefgh')).toEqual({ length: true, letter: true, number: false, email: true })
+    expect(met('12345678')).toEqual({ length: true, letter: false, number: true, email: true })
+    expect(met('harbor lights 42')).toEqual({ length: true, letter: true, number: true, email: true })
+    expect(met('ß9')).toMatchObject({ letter: true, number: true }) // letters beyond A-Z count
+  })
+
+  it('refuses the email itself as the password, in any case', () => {
+    expect(met('Ana1@Example.com', 'ana1@example.com').email).toBe(false)
+  })
+
+  it('says what stops sign-up, in order, and nothing once everything is right', () => {
+    expect(signUpProblem('nope', 'x', 'x')).toBe('Enter your email address.')
+    expect(signUpProblem('a@b.co', '', '')).toBe('Enter a password.')
+    expect(signUpProblem('a@b.co', 'short1', 'short1')).toBe('The password does not meet every rule yet.')
+    expect(signUpProblem('a@b.co', 'harbor lights 42', 'harbor lights 4')).toBe('The two passwords do not match.')
+    expect(signUpProblem('a@b.co', 'x1'.repeat(70), 'x1'.repeat(70))).toBe('Use a password of at most 128 characters.')
+    expect(signUpProblem(' a@b.co ', 'harbor lights 42', 'harbor lights 42')).toBeNull()
+  })
+
+  it('sign-in only asks for an email and a password (older accounts still get in)', () => {
+    expect(signInProblem('', 'x')).toBe('Enter your email address.')
+    expect(signInProblem('a@b.co', '')).toBe('Enter your password.')
+    expect(signInProblem('a@b.co', 'short')).toBeNull()
   })
 })

@@ -25,6 +25,9 @@ class ScannerSettings(BaseSettings):
     worker_cpu_seconds: int = Field(default=120, ge=1)
     # Refuse to parse when limits cannot be applied (always true in production).
     worker_limits_required: bool = True
+    # Linux: the worker takes its own network access away first (scanner/netblock.py).
+    # Other systems have no such filter and run without it. Off only for debugging.
+    worker_block_network: bool = True
     # Path to tesseract. When unset: PATH, then the standard install folder (see ocr.py).
     # An explicit path that does not work is an error; there is no silent fallback.
     tesseract_cmd: str | None = None

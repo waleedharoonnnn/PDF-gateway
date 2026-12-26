@@ -20,7 +20,7 @@ from scanner.models import ScanResult, Verdict
 from tests.api.conftest import AppFactory
 
 PNG = b"\x89PNG\r\n\x1a\n"
-PASSWORD = "correct horse battery"  # noqa: S105 (a test password)
+PASSWORD = "correct horse battery 42"  # noqa: S105 (a test password)
 
 
 def _anonymous(make_client: AppFactory, **kw: Any) -> TestClient:
@@ -117,7 +117,10 @@ def test_wrong_password_and_unknown_email_look_the_same(make_client: AppFactory)
     [
         ("bad", PASSWORD, "invalid_email"),
         ("a@b.co", "short", "weak_password"),
-        ("a@b.co", "x" * 200, "long_password"),
+        ("a@b.co", "longenough", "weak_password"),  # no number
+        ("a@b.co", "12345678", "weak_password"),  # no letter
+        ("mia1@example.com", "MIA1@example.com", "weak_password"),  # the email itself
+        ("a@b.co", "x" * 199 + "1", "long_password"),
     ],
 )
 def test_signup_checks_its_input(

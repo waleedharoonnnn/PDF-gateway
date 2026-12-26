@@ -1,0 +1,72 @@
+# PDF Gateway in one command (batch 8):
+#
+#   docker compose up --build
+#
+# then open http://localhost:8080 (GATEWAY_UI_PORT=8090 docker compose up ... if 8080
+# is taken on this computer). Starts a local Postgres, the backend (with Tesseract)
+# and the web UI. Only the UI's port is published, and only on this computer; the UI
+# forwards /api to the backend. To use Neon instead of the local database, set
+# DATABASE_URL and DATABASE_URL_DIRECT in your shell or in a .env file next to this one.
+
+name: pdf-gateway
+
+services:
+  db:
+    image: postgres:18-alpine
+    environment:
+      POSTGRES_USER: gateway
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-gateway} # local only: the port is not published
+      POSTGRES_DB: gateway
+    volumes:
+      - db-data:/var/lib/postgresql # Postgres 18 images keep data in a versioned folder here
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U gateway -d gateway"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    restart: unless-stopped
+
+  backend:
+    build: ./backend
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: ${DATABASE_URL:-postgresql://gateway:${POSTGRES_PASSWORD:-gateway}@db:5432/gateway?sslmode=disable}
+      DATABASE_URL_DIRECT: ${DATABASE_URL_DIRECT:-postgresql://gateway:${POSTGRES_PASSWORD:-gateway}@db:5432/gateway?sslmode=disable}
+      # A local Postgres can keep its connections open.
+      GATEWAY_DB_POOL: ${GATEWAY_DB_POOL:-queue}
+      # The UI's origin, and the only way in: nginx sets X-Forwarded-For itself.
+      GATEWAY_ALLOWED_ORIGINS: '["http://localhost:${GATEWAY_UI_PORT:-8080}","http://127.0.0.1:${GATEWAY_UI_PORT:-8080}"]'
+      GATEWAY_TRUSTED_PROXIES: '["*"]'
+      GATEWAY_API_DOCS: ${GATEWAY_API_DOCS:-true}
+    volumes:
+      - files:/data
+    # Hardening: nothing in the image can be changed, no Linux capabilities, no setuid.
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    restart: unless-stopped
+
+  frontend:
+    build:
+      context: ./frontend
+    depends_on:
+      backend:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:${GATEWAY_UI_PORT:-8080}:8080"
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    restart: unless-stopped
+
+volumes:
+  db-data:
+  files:

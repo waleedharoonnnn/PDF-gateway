@@ -1,4 +1,5 @@
 import { useContext, type ReactNode } from 'react'
+import { filesNote } from '../lib/format'
 import { SIGNUP_HREF } from '../lib/route'
 import { type Account, AccountContext } from './account'
 import styles from './Header.module.css'
@@ -7,7 +8,14 @@ export function Header({ children }: { children: ReactNode }) {
   const account = useContext(AccountContext)
   return (
     <header className={styles.header}>
-      <strong className={styles.name}>PDF Gateway</strong>
+      {account ? (
+        // Signed in or a guest: the name goes back to the upload screen.
+        <a className={`${styles.name} ${styles.home}`} href="#/">
+          PDF Gateway
+        </a>
+      ) : (
+        <strong className={styles.name}>PDF Gateway</strong>
+      )}
       <div className={styles.end}>
         {children}
         {account && <AccountLinks account={account} />}
@@ -41,10 +49,9 @@ function AccountLinks({ account }: { account: Account }) {
   )
 }
 
-export function LocalNote() {
-  // True while the app runs on this computer. Batch 8 changes it for the hosted site
-  // (design.md section 6).
-  return <span className={styles.note}>Files stay on this computer</span>
+/** What happens to the file (design.md section 6), with the hours from GET /limits. */
+export function FilesNote({ retentionHours }: { retentionHours: number | null }) {
+  return <span className={styles.note}>{filesNote(retentionHours)}</span>
 }
 
 export function CheckAnotherLink() {

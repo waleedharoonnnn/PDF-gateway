@@ -91,11 +91,18 @@ def normalize_email(raw: str) -> str:
     return email
 
 
-def check_password(password: str) -> None:
+def check_password(password: str, email: str) -> None:
+    """The sign-up rules, the same list the sign-up form shows (design/design.md): at least
+    8 characters, a letter, a number, and not the email itself. Logging in checks none of
+    them, so an older account still gets in."""
     if len(password) < MIN_PASSWORD:
         raise ApiError(
             422, "weak_password", f"Use a password of at least {MIN_PASSWORD} characters."
         )
+    if not any(c.isalpha() for c in password) or not any(c.isdigit() for c in password):
+        raise ApiError(422, "weak_password", "Use at least one letter and one number.")
+    if password.strip().lower() == email:
+        raise ApiError(422, "weak_password", "Use a password that is not your email.")
     if len(password) > MAX_PASSWORD:
         raise ApiError(
             422, "long_password", f"Use a password of at most {MAX_PASSWORD} characters."
@@ -478,7 +485,7 @@ async def signup(request: Request, response: Response, body: Credentials) -> Me:
     """Create an account. A guest who signs up keeps their checks."""
     db, settings = _db(request), _settings(request)
     email = normalize_email(body.email)
-    check_password(body.password)
+    check_password(body.password, email)
     ip = limits.client_key(request)
     await run_in_threadpool(limits.hit, db, f"signup:ip:{ip}", 3600, settings.signups_per_ip_hour)
     guest = await run_in_threadpool(_current_guest, request)

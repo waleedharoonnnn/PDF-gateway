@@ -21,9 +21,13 @@ Read at the start of every session: `docs/project-context.md` (why and what was 
 - `backend/scanner/`: the scanner package (no web code; usable from the CLI and reusable in AgentShield)
 - `backend/app/`: FastAPI app (batch 5): routes, runner, database (`models.py`, `scans.py`), file store (`filestore/`); batch 7: accounts and sessions (`auth.py`), rate and daily limits (`limits.py`), headers, CORS and the Origin check (`security.py`). See `docs/security.md`.
 - `backend/migrations/`: Alembic migrations (one per schema change; never edit an applied one)
+- Batch 8: structured logs (`app/logs.py`), the least-privilege DB role (`app/dbrole.py`), the worker's network block (`scanner/netblock.py`, Linux only)
 - `backend/tests/`: Python tests
 - `frontend/`: React + TypeScript + Vite (batch 6): `src/login/`, `src/upload/`, `src/report/` (screens), `src/components/`, `src/lib/` (wording and logic, unit-tested), `src/api/` (client, hooks, generated types), `e2e/` (Playwright)
 - `tests/fixtures/`: shared sample PDFs (harmless content only; never copy third-party samples here)
+- `docker-compose.yml`, `backend/Dockerfile`, `frontend/Dockerfile` + `nginx.conf`: the whole app in Docker; `frontend/vercel.json`: the hosted UI's headers
+- `.github/workflows/`: `ci.yml` (lint, types, tests, audits, Docker smoke test, eval), `uptime.yml` (every 30 min, needs the `SITE_URL` variable), `backup.yml` (nightly encrypted pg_dump)
+- `scripts/smoke.sh`: end-to-end check of a running site
 
 ## Commands
 
@@ -47,6 +51,11 @@ Frontend (run in `frontend/`; `.npmrc` saves exact versions):
 - `npm run dev`: the UI at http://127.0.0.1:5173; `/api` is forwarded to the backend at 127.0.0.1:8000 (start uvicorn first)
 - `npm run api:types`: after any API change, rewrites `src/api/openapi.json` and `src/api/schema.ts` (our own generator in `scripts/`: openapi-typescript needs TypeScript 5's compiler API, which TypeScript 7 lacks). `backend/tests/test_openapi_snapshot.py` fails until this is run.
 - `npm run e2e`: Playwright against the real backend (needs `backend/.env`, Tesseract, Neon) in the installed Microsoft Edge; starts uvicorn and Vite itself if they are not running. About 4 minutes.
+
+Whole app (in the project root):
+
+- `docker compose up --build`: Postgres, backend and UI at http://localhost:8080
+- `scripts/smoke.sh http://localhost:8080`: guest, the 12-page sample, a page image, the UI's headers
 
 Settings come from environment variables with the `GATEWAY_` prefix (see `.env.example` and `backend/scanner/config.py`).
 

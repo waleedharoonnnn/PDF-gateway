@@ -106,14 +106,13 @@ export interface UploadPanelProps {
   limitReached?: LimitReached | null
   pollError: unknown
   onFile: (file: File) => void
-  onSample: () => void
   onRetry: () => void
   onReset: () => void
   onReload: () => void
 }
 
 export function UploadPanel(props: UploadPanelProps) {
-  const { limits, scan, sending, problem, pollError, onFile, onSample, onRetry, onReset, onReload } = props
+  const { limits, scan, sending, problem, pollError, onFile, onRetry, onReset, onReload } = props
   const limitReached = props.limitReached ?? null
   const inputId = useId()
   const [dragging, setDragging] = useState(false)
@@ -165,9 +164,6 @@ export function UploadPanel(props: UploadPanelProps) {
           <label htmlFor={inputId} className={`${ui.button} ${ui.large} ${ui.primary}`}>
             Choose a PDF
           </label>
-          <button type="button" className={`${ui.button} ${ui.large} ${ui.secondary}`} onClick={onSample}>
-            Try a sample
-          </button>
         </div>
         <p aria-live="polite" className={problem ? `${styles.hint} ${styles.problem}` : styles.hint}>
           {problem ?? limitsHint(limits)}

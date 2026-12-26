@@ -1,6 +1,7 @@
-import { render, screen } from '@testing-library/react'
+import { fireEvent, render, screen } from '@testing-library/react'
 import { describe, expect, it } from 'vitest'
 import { SCAN_ID, extraction, finding, mockApi, page, pageText } from '../test/fixtures'
+import { focusBox, boxViewBox } from '../lib/geometry'
 import { SliderView } from './SliderView'
 
 const TEXT = `GET /scans/${SCAN_ID}/pages/1/text`
@@ -31,6 +32,18 @@ describe('slider view', () => {
     expect(word).toHaveAttribute('x', '100')
     expect(word).toHaveAttribute('textLength', '80')
     expect(word).toHaveAttribute('lengthAdjust', 'spacingAndGlyphs')
+  })
+
+  it('zooms both sides to the same crop once the page image is in', async () => {
+    mockApi({ [TEXT]: pageText(1, [extraction([['APPROVED', 100, 200, 180, 212]])]) })
+    const { container } = renderSlider()
+    await screen.findByRole('img', { name: 'What the file says on page 1' })
+    fireEvent.load(screen.getByAltText('Page 1 as it is drawn'))
+    const crop = focusBox({ width_pt: 612, height_pt: 792 }, [{ x0: 100, y0: 200, x1: 180, y1: 212 }])
+    for (const svg of container.querySelectorAll('svg')) expect(svg).toHaveAttribute('viewBox', boxViewBox(crop))
+    const img = screen.getByAltText('Page 1 as it is drawn') as HTMLImageElement
+    expect(img.style.width).toBe(`${(612 / (crop.x1 - crop.x0)) * 100}%`)
+    expect(img.style.left).toBe(`${(-crop.x0 / (crop.x1 - crop.x0)) * 100}%`)
   })
 
   it('clips the file side at the slider position', async () => {

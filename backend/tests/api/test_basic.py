@@ -58,6 +58,7 @@ def test_limits(client: TestClient) -> None:
         "max_file_mb": 1.0,
         "max_file_bytes": 1024 * 1024,
         "max_pages": 30,
+        "file_retention_hours": 24.0,
     }
 
 

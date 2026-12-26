@@ -87,6 +87,7 @@ export interface Health {
 }
 
 export interface Limits {
+  file_retention_hours: number
   max_file_bytes: number
   max_file_mb: number
   max_pages: number

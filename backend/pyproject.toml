@@ -2,6 +2,7 @@
 name = "pdf-gateway"
 version = "0.1.0"
 description = "Checks a PDF for differences between what a person sees and what a program extracts."
+license = "Apache-2.0"
 requires-python = ">=3.12,<3.13"
 dependencies = [
     "alembic>=1.20.1",

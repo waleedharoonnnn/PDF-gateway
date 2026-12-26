@@ -114,7 +114,6 @@ export const api = {
     return request<ScanDetail>('/scans', { method: 'POST', body })
   },
 
-  createSampleScan: () => request<ScanDetail>('/scans/sample', { method: 'POST' }),
 
   pageText: (id: string, page: number, signal?: AbortSignal) =>
     request<PageText>(`${scanPath(id)}/pages/${page}/text`, { signal }),

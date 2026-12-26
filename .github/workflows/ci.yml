@@ -1,0 +1,121 @@
+# CI (batch 8): lint, type check, tests, dependency scans, the Docker images with a smoke
+# test, and the evaluation. No secrets are needed: tests use a Postgres service here, and
+# never the live Neon project.
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  # Tests make a throwaway test_* schema in this database and drop it afterwards.
+  DATABASE_URL: postgresql://gateway:gateway@localhost:5432/gateway?sslmode=disable
+  DATABASE_URL_DIRECT: postgresql://gateway:gateway@localhost:5432/gateway?sslmode=disable
+
+jobs:
+  backend:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    defaults:
+      run:
+        working-directory: backend
+    services:
+      postgres:
+        image: postgres:18-alpine
+        env:
+          POSTGRES_USER: gateway
+          POSTGRES_PASSWORD: gateway
+          POSTGRES_DB: gateway
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U gateway" --health-interval 5s --health-timeout 3s
+          --health-retries 20
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install Tesseract
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends tesseract-ocr tesseract-ocr-eng
+      - uses: astral-sh/setup-uv@v10
+        with:
+          enable-cache: true
+      - run: uv sync --frozen
+      - name: Lint
+        run: uv run ruff check . && uv run ruff format --check .
+      - name: Type check
+        run: uv run mypy scanner app
+      - name: Tests (including the Linux-only network block of the parsing worker)
+        run: uv run pytest
+      - name: Python dependency scan
+        # CVE-2026-137940 (Pillow ImageMath, no fixed release) is accepted: docs/security.md item 15.
+        run: uv run pip-audit --ignore-vuln CVE-2026-137940
+
+  frontend:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: npm ci --no-fund
+      - run: npm run lint
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run build
+      - name: npm dependency scan
+        run: npm audit
+
+  docker:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - name: Build and start the whole app
+        run: docker compose up --build --detach --wait --wait-timeout 300
+      - name: Smoke test (guest, the 12-page sample, page image, UI headers)
+        run: scripts/smoke.sh http://localhost:8080
+      - name: Backend logs
+        if: always()
+        run: docker compose logs backend
+      - name: Stop
+        if: always()
+        run: docker compose down --volumes
+
+  evaluation:
+    # About 25 minutes: on main and when started by hand, not on every pull request.
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install Tesseract
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends tesseract-ocr tesseract-ocr-eng
+      - uses: astral-sh/setup-uv@v10
+        with:
+          enable-cache: true
+      - run: uv sync --frozen
+      - name: eval.py on the repo's sample files
+        run: uv run python eval.py --quiet --fail-on-miss --json eval-results.json
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: eval-results
+          path: backend/eval-results.json
+          if-no-files-found: ignore
+          retention-days: 30

@@ -8,7 +8,7 @@ const ATTACKS = ['font_mapping', 'reading_order', 'actualtext', 'invisible_text'
   path: fileURLToPath(new URL(`../../tests/fixtures/attacks/${name}.pdf`, import.meta.url)),
 }))
 
-// Every test starts as a new visitor: the login screen, then "Continue as guest".
+// Every test starts as a new visitor: the start screen, then "Continue as guest".
 async function asGuest(page: Page) {
   await page.goto('/#/')
   await page.getByRole('button', { name: 'Continue as guest' }).click()
@@ -97,13 +97,15 @@ for (const attack of ATTACKS) {
 
 test('sign up as a guest, log out, then log in again', async ({ page, context }) => {
   const email = `e2e-${Date.now()}@example.com`
-  const password = 'e2e password long'
+  const password = 'e2e password 42'
   await asGuest(page)
   await page.getByRole('link', { name: 'Sign up' }).click()
-  await expect(page.getByRole('heading', { level: 1, name: 'Sign up to keep your checks' })).toBeVisible()
-  await page.getByLabel('Email').fill(email)
-  await page.getByLabel('Password').fill(password)
-  await page.getByRole('button', { name: 'Sign up' }).click()
+  const signup = page.getByRole('dialog', { name: 'Sign up' })
+  await expect(signup).toBeVisible()
+  await signup.getByLabel('Email').fill(email)
+  await signup.getByLabel('Password', { exact: true }).fill(password)
+  await signup.getByLabel('Confirm password').fill(password)
+  await signup.getByRole('button', { name: 'Sign up' }).click()
   await expect(page.getByText(email)).toBeVisible()
 
   // The session cookie cannot be read by the page; the CSRF cookie can.
@@ -113,11 +115,13 @@ test('sign up as a guest, log out, then log in again', async ({ page, context })
 
   await page.getByRole('button', { name: 'Log out' }).click()
   await expect(page.getByRole('button', { name: 'Continue as guest' })).toBeVisible()
-  await page.getByLabel('Email').fill(email)
-  await page.getByLabel('Password').fill('not the password')
-  await page.getByRole('button', { name: 'Log in' }).last().click()
-  await expect(page.getByText('The email or password is not right.')).toBeVisible()
-  await page.getByLabel('Password').fill(password)
-  await page.getByRole('button', { name: 'Log in' }).last().click()
+  await page.getByRole('button', { name: 'Continue with email' }).click()
+  const signin = page.getByRole('dialog', { name: 'Sign in' })
+  await signin.getByLabel('Email').fill(email)
+  await signin.getByLabel('Password', { exact: true }).fill('not the password')
+  await signin.getByRole('button', { name: 'Sign in' }).click()
+  await expect(signin.getByText('The email or password is not right.')).toBeVisible()
+  await signin.getByLabel('Password', { exact: true }).fill(password)
+  await signin.getByRole('button', { name: 'Sign in' }).click()
   await expect(page.getByText(email)).toBeVisible()
 })

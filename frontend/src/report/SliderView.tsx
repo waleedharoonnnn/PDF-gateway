@@ -4,9 +4,29 @@ import { usePageText } from '../api/hooks'
 import type { BBox, FilesState, Finding, PageSummary } from '../api/schema'
 import ui from '../components/ui.module.css'
 import { boxesOn } from '../lib/findings'
-import { grow, overlaps, placeWords, placedExtraction, textExtraction, viewBox } from '../lib/geometry'
+import { boxViewBox, focusBox, grow, inkBounds, overlaps, placeWords, placedExtraction, textExtraction } from '../lib/geometry'
 import { positionText } from '../lib/views'
 import styles from './SliderView.module.css'
+
+const INK_SAMPLE_PX = 300 // the page image is scanned for ink at this width
+
+/** The drawn part of a loaded page image, as fractions of the page (0 to 1). Null when
+ * the browser cannot read the pixels; the crop then goes by the words alone. */
+function inkOf(img: HTMLImageElement): BBox | null {
+  try {
+    const w = Math.min(INK_SAMPLE_PX, img.naturalWidth)
+    const h = Math.max(1, Math.round((img.naturalHeight * w) / Math.max(1, img.naturalWidth)))
+    const canvas = document.createElement('canvas')
+    canvas.width = w
+    canvas.height = h
+    const ctx = canvas.getContext('2d', { willReadFrequently: true })
+    if (!ctx || w < 1) return null
+    ctx.drawImage(img, 0, 0, w, h)
+    return inkBounds(ctx.getImageData(0, 0, w, h).data, w, h, { width_pt: 1, height_pt: 1 })
+  } catch {
+    return null
+  }
+}
 
 interface Mark {
   id: string
@@ -98,11 +118,11 @@ export interface SliderViewProps {
 export function SliderView({ scanId, page, findings, selectedId, files, pos, onPos }: SliderViewProps) {
   const available = files === 'available'
   const { text, error } = usePageText(scanId, page.page, available)
-  type ImageState = { key: string; loaded: boolean; failed: boolean; ratio: number | null }
-  const [imageState, setImageState] = useState<ImageState>({ key: '', loaded: false, failed: false, ratio: null })
+  type ImageState = { key: string; loaded: boolean; failed: boolean; ratio: number | null; ink: BBox | null }
+  const blankImage = (key: string): ImageState => ({ key, loaded: false, failed: false, ratio: null, ink: null })
+  const [imageState, setImageState] = useState<ImageState>(blankImage(''))
   const imageKey = `${scanId}/${page.page}`
-  const image: ImageState =
-    imageState.key === imageKey ? imageState : { key: imageKey, loaded: false, failed: false, ratio: null }
+  const image: ImageState = imageState.key === imageKey ? imageState : blankImage(imageKey)
 
   const note =
     page.note && page.cross_check !== 'checked' && page.cross_check !== 'blank' ? (
@@ -127,9 +147,35 @@ export function SliderView({ scanId, page, findings, selectedId, files, pos, onP
     )
   }
 
-  const ratio = text ? text.width_pt / text.height_pt : (image.ratio ?? 8.5 / 11)
-  const sheetStyle = { aspectRatio: String(ratio), '--ratio': String(ratio) } as CSSProperties
   const marks = text ? marksOn(findings, page.page, selectedId) : []
+  // Zoom to the content once the image is in (or failed): its ink, every word, every mark.
+  const settled = image.loaded || image.failed
+  const crop =
+    text && settled
+      ? focusBox(text, [
+          ...(image.ink
+            ? [{ x0: image.ink.x0 * text.width_pt, y0: image.ink.y0 * text.height_pt, x1: image.ink.x1 * text.width_pt, y1: image.ink.y1 * text.height_pt }]
+            : []),
+          ...text.extractions.flatMap((e) => (e.words ?? []).map((w) => w.bbox)),
+          ...marks.map((m) => m.box),
+          ...page.unchecked_boxes,
+        ])
+      : text
+        ? { x0: 0, y0: 0, x1: text.width_pt, y1: text.height_pt }
+        : null
+  const ratio = crop ? (crop.x1 - crop.x0) / (crop.y1 - crop.y0) : (image.ratio ?? 8.5 / 11)
+  const sheetStyle = { aspectRatio: String(ratio), '--ratio': String(ratio) } as CSSProperties
+  // The page image, scaled and moved so the crop fills the sheet.
+  const imageStyle: CSSProperties = {}
+  if (crop && text) {
+    const cw = crop.x1 - crop.x0
+    const ch = crop.y1 - crop.y0
+    imageStyle.width = `${(text.width_pt / cw) * 100}%`
+    imageStyle.height = `${(text.height_pt / ch) * 100}%`
+    imageStyle.left = `${(-crop.x0 / cw) * 100}%`
+    imageStyle.top = `${(-crop.y0 / ch) * 100}%`
+  }
+  const box = crop ? boxViewBox(crop) : undefined
   const placed = text ? placedExtraction(text.extractions) : null
   const words = placed?.words ? placeWords(placed.words) : []
   const plain = text && !placed ? textExtraction(text.extractions) : null
@@ -142,7 +188,7 @@ export function SliderView({ scanId, page, findings, selectedId, files, pos, onP
     fileContent = <p className={`${styles.message} ${styles.fileMessage}`}>Loading what the file says…</p>
   } else if (words.length > 0) {
     fileContent = (
-      <svg className={styles.overlay} viewBox={viewBox(text)} preserveAspectRatio="none" role="img" aria-label={`What the file says on page ${page.page}`}>
+      <svg className={styles.overlay} viewBox={box} preserveAspectRatio="none" role="img" aria-label={`What the file says on page ${page.page}`}>
         <FileMarks marks={marks} />
         <g className={styles.words}>
           {words.map((w) => (
@@ -164,7 +210,7 @@ export function SliderView({ scanId, page, findings, selectedId, files, pos, onP
   } else if (plain) {
     fileContent = (
       <>
-        <svg className={styles.overlay} viewBox={viewBox(text)} preserveAspectRatio="none" aria-hidden="true">
+        <svg className={styles.overlay} viewBox={box} preserveAspectRatio="none" aria-hidden="true">
           <FileMarks marks={marks} />
         </svg>
         <p className={styles.plainText}>{plain.text}</p>
@@ -173,7 +219,7 @@ export function SliderView({ scanId, page, findings, selectedId, files, pos, onP
   } else {
     fileContent = (
       <>
-        <svg className={styles.overlay} viewBox={viewBox(text)} preserveAspectRatio="none" aria-hidden="true">
+        <svg className={styles.overlay} viewBox={box} preserveAspectRatio="none" aria-hidden="true">
           <FileMarks marks={marks} />
         </svg>
         <p className={`${styles.message} ${styles.fileMessage}`}>The file has no text on this page.</p>
@@ -198,19 +244,20 @@ export function SliderView({ scanId, page, findings, selectedId, files, pos, onP
               <img
                 key={imageKey}
                 className={styles.image}
+                style={imageStyle}
                 src={api.pageImageUrl(scanId, page.page)}
                 alt={`Page ${page.page} as it is drawn`}
                 decoding="async"
                 onLoad={(event) => {
                   const img = event.currentTarget
                   const ratio = img.naturalHeight > 0 ? img.naturalWidth / img.naturalHeight : null
-                  setImageState({ key: imageKey, loaded: true, failed: false, ratio })
+                  setImageState({ key: imageKey, loaded: true, failed: false, ratio, ink: inkOf(img) })
                 }}
-                onError={() => setImageState({ key: imageKey, loaded: false, failed: true, ratio: null })}
+                onError={() => setImageState({ ...blankImage(imageKey), failed: true })}
               />
             )}
             {text && (
-              <svg className={styles.overlay} viewBox={viewBox(text)} preserveAspectRatio="none" aria-hidden="true">
+              <svg className={styles.overlay} viewBox={box} preserveAspectRatio="none" aria-hidden="true">
                 <PageMarks marks={marks} unchecked={page.unchecked_boxes} />
               </svg>
             )}

@@ -45,6 +45,14 @@
   justify-content: center;
 }
 
+/* Once the two halves stack (a 440 px and a 480 px half no longer fit side by side), the
+   drop zone takes only the height it needs: no empty band above the icon on a phone. */
+@media (max-width: 967px) {
+  .paper {
+    min-height: 0;
+  }
+}
+
 .dragging {
   outline: 3px solid var(--ink);
   outline-offset: -12px;

@@ -13,7 +13,7 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from fastapi.concurrency import run_in_threadpool
 
-from app import auth, errors, security
+from app import auth, errors, logs, security
 from app.config import AppSettings, get_app_settings
 from app.db import Database, make_engine
 from app.filestore import make_store
@@ -32,6 +32,7 @@ def create_app(
 ) -> FastAPI:
     settings = settings or get_app_settings()
     scanner_settings = scanner_settings or get_settings()
+    logs.configure(settings.log_format, settings.log_level)
 
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:

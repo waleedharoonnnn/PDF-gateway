@@ -46,3 +46,13 @@ export function differencesOnPages(differences: number, affected: number, total:
   if (total <= 1) return diffs
   return `${diffs} on ${affected} of ${total} pages`
 }
+
+/**
+ * The note in the header (design.md section 6): what happens to the file, the same on the
+ * laptop and the hosted site. The PDF is only held in memory during the check.
+ */
+export function filesNote(retentionHours: number | null): string {
+  if (retentionHours === null) return 'PDF not stored'
+  const hours = Number.isInteger(retentionHours) ? String(retentionHours) : retentionHours.toFixed(1)
+  return `PDF not stored · pages deleted after ${hours} h`
+}

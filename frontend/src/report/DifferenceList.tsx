@@ -1,7 +1,7 @@
 import type { Finding, PageSummary, Verdict } from '../api/schema'
 import { capitalize, listPages } from '../lib/format'
 import { groupFindings } from '../lib/findings'
-import { matchNote, reviewNotes } from '../lib/summary'
+import { howLine, matchNote, reviewNotes } from '../lib/summary'
 import styles from './DifferenceList.module.css'
 
 export interface DifferenceListProps {
@@ -34,7 +34,7 @@ export function DifferenceList({ ordered, pages, verdict, selectedId, onPick }: 
                   onClick={() => onPick(finding)}
                 >
                   <strong className={styles.title}>{finding.title}</strong>
-                  <span className={styles.how}>{finding.explanation}</span>
+                  <span className={styles.how}>{howLine(finding.explanation)}</span>
                   {finding.pages.length > 1 && (
                     <span className={styles.pages}>{capitalize(listPages(finding.pages))}</span>
                   )}

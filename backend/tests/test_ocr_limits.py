@@ -42,6 +42,7 @@ def test_child_over_memory_limit_is_stopped() -> None:
 
 
 @supported
+@pytest.mark.tesseract
 def test_tesseract_gets_limits(monkeypatch: pytest.MonkeyPatch, settings: ScannerSettings) -> None:
     calls: list[tuple[int, int]] = []
     real = ocr.limit_child
@@ -61,6 +62,7 @@ def test_tesseract_gets_limits(monkeypatch: pytest.MonkeyPatch, settings: Scanne
     assert calls and calls[0] == (settings.ocr_memory_mb, 60)
 
 
+@pytest.mark.tesseract
 def test_ocr_refuses_when_limits_fail(
     monkeypatch: pytest.MonkeyPatch, settings: ScannerSettings
 ) -> None:

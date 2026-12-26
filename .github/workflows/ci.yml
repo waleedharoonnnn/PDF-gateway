@@ -16,15 +16,16 @@ concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
 
-env:
-  # Tests make a throwaway test_* schema in this database and drop it afterwards.
-  DATABASE_URL: postgresql://gateway:gateway@localhost:5432/gateway?sslmode=disable
-  DATABASE_URL_DIRECT: postgresql://gateway:gateway@localhost:5432/gateway?sslmode=disable
-
 jobs:
   backend:
     runs-on: ubuntu-24.04
     timeout-minutes: 45
+    env:
+      # Tests make a throwaway test_* schema in this database and drop it afterwards.
+      # Only this job: in the docker job, compose would pass it into the backend
+      # container, where localhost is the container itself, not the database.
+      DATABASE_URL: postgresql://gateway:gateway@localhost:5432/gateway?sslmode=disable
+      DATABASE_URL_DIRECT: postgresql://gateway:gateway@localhost:5432/gateway?sslmode=disable
     defaults:
       run:
         working-directory: backend

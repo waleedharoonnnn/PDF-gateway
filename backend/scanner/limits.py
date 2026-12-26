@@ -88,6 +88,9 @@ def _apply_windows(memory_mb: int, cpu_seconds: int) -> None:
     global _job_handle
     import ctypes
 
+    if sys.platform != "win32":  # an assert here is ignored by mypy 2.5 on Linux
+        raise LimitsUnavailableError("Windows only")
+
     job = _windows_job(memory_mb, cpu_seconds, single=True)
     kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
     kernel32.GetCurrentProcess.restype = ctypes.c_void_p
@@ -99,6 +102,9 @@ def _windows_assign(job: Any, process: Any) -> None:
     import ctypes
     from ctypes import wintypes
 
+    if sys.platform != "win32":
+        raise LimitsUnavailableError("Windows only")
+
     kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
     kernel32.AssignProcessToJobObject.restype = wintypes.BOOL
     kernel32.AssignProcessToJobObject.argtypes = [wintypes.HANDLE, wintypes.HANDLE]
@@ -109,9 +115,11 @@ def _windows_assign(job: Any, process: Any) -> None:
 def _windows_job(memory_mb: int, cpu_seconds: int, *, single: bool) -> Any:
     """A job with per-process memory and CPU limits. ``single``: one active process (the
     worker may not start programs) and no error dialogs for this process."""
-    assert sys.platform == "win32"
     import ctypes
     from ctypes import wintypes
+
+    if sys.platform != "win32":
+        raise LimitsUnavailableError("Windows only")
 
     class IoCounters(ctypes.Structure):
         _fields_ = [(name, ctypes.c_ulonglong) for name in (

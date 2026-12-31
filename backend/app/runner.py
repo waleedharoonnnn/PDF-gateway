@@ -146,7 +146,7 @@ class PageFiles:
                         "extractions": [e.model_dump(mode="json") for e in p.extractions],
                     }
                 )
-            data = json.dumps({"pages": pages}, ensure_ascii=False).encode()
+            data = json.dumps(scans.storable({"pages": pages}), ensure_ascii=False).encode()
             self._store.put(text_key(self._prefix), data, "application/json")
         except BaseException as exc:
             self._error = exc

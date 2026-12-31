@@ -10,9 +10,11 @@ missing one.
 
 from __future__ import annotations
 
+import re
 import uuid
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
+from typing import Any
 
 from sqlalchemy import delete, func, select, update
 
@@ -34,6 +36,22 @@ STALLED = Failure("stalled", "The check stopped responding.")
 INTERNAL = Failure("internal_error", "The check stopped because of an error on our side.")
 STORAGE = Failure("storage_failed", "The page images could not be saved.")
 SHUTDOWN = Failure("interrupted", "The check was cancelled because the service stopped.")
+
+
+# A PDF's text can hold characters Postgres refuses in JSONB (NUL) or that cannot be
+# encoded as UTF-8 (lone surrogates). They become U+FFFD, so a result is never lost.
+_UNSTORABLE = re.compile("[\\x00\\ud800-\\udfff]")
+
+
+def storable(value: Any) -> Any:
+    """``value`` (JSON-like) with unstorable characters replaced."""
+    if isinstance(value, str):
+        return _UNSTORABLE.sub("\ufffd", value)
+    if isinstance(value, list):
+        return [storable(v) for v in value]
+    if isinstance(value, dict):
+        return {storable(k): storable(v) for k, v in value.items()}
+    return value
 
 
 def create(
@@ -102,7 +120,7 @@ def finish(db: Database, scan_id: uuid.UUID, result: ScanResult, page_images: in
                 page_count=result.page_count,
                 differences=len(result.findings),
                 pages_affected=affected,
-                result=result.model_dump(mode="json"),
+                result=storable(result.model_dump(mode="json")),
                 page_images=page_images,
                 updated_at=func.now(),
                 finished_at=func.now(),

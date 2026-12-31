@@ -12,10 +12,14 @@ Invisible render modes and transparent text have their own checks and are skippe
 """
 
 from scanner.checks.context import PageContext, TextRun, background, ink_fraction
-from scanner.models import FindingType, Severity, StaticFinding
+from scanner.models import BBox, FindingType, Severity, StaticFinding
 
 NAME = "contrast"
 MIN_BOX_PIXELS = 24  # boxes smaller than this are too small to judge (the tiny check covers them)
+# A thin letter ("i", "l") fills most of its own box, so the box's median is the letter,
+# not the background. Text this short is also judged against the pixels around the box.
+SHORT_TEXT_CHARS = 2
+RING = 0.35  # width of those surroundings, as a share of the box height
 
 
 def _luminance(rgb: tuple[int, int, int]) -> float:
@@ -31,6 +35,28 @@ def contrast_ratio(a: tuple[int, int, int], b: tuple[int, int, int]) -> float:
     la, lb = _luminance(a), _luminance(b)
     hi, lo = max(la, lb), min(la, lb)
     return (hi + 0.05) / (lo + 0.05)
+
+
+def _around(ctx: PageContext, box: BBox) -> tuple[int, int, int] | None:
+    """Median color of the ring around ``box``, or None when there is no ring."""
+    pad = (box.y1 - box.y0) * RING
+    wide = BBox(x0=box.x0 - pad, y0=box.y0 - pad, x1=box.x1 + pad, y1=box.y1 + pad)
+    outer, inner = ctx.region(wide), ctx.region(box)
+    if outer is None or inner is None:
+        return None
+    all_pixels, own = outer.histogram(), inner.histogram()
+    out: list[int] = []
+    for channel in range(3):
+        hist = [all_pixels[i] - own[i] for i in range(channel * 256, (channel + 1) * 256)]
+        half, run = sum(hist) / 2, 0
+        if half <= 0:
+            return None
+        for value, count in enumerate(hist):
+            run += count
+            if run >= half:
+                out.append(value)
+                break
+    return out[0], out[1], out[2]
 
 
 def _finding(
@@ -57,6 +83,10 @@ def check(ctx: PageContext) -> list[StaticFinding]:
         ratio = contrast_ratio(color, bg)
         bg_hex = "#{:02x}{:02x}{:02x}".format(*bg)
         if ratio < s.min_contrast_ratio:
+            if len(t.text.strip()) <= SHORT_TEXT_CHARS:
+                around = _around(ctx, t.box)
+                if around is not None and contrast_ratio(color, around) >= s.min_contrast_ratio:
+                    continue  # the letter itself filled the box
             out.append(
                 _finding(
                     ctx,

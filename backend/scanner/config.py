@@ -44,6 +44,9 @@ class ScannerSettings(BaseSettings):
     ocr_cache_entries: int = Field(default=256, ge=0)  # pages kept in memory; 0 disables
     # Average word confidence (0-100) below which a page needs review.
     ocr_min_page_conf: float = Field(default=75.0, ge=0, le=100)
+    # A word of at most two characters, read with a confidence below this, is treated as
+    # OCR noise (signatures, lines, textures), unless it is a number or a protected word.
+    ocr_noise_max_conf: float = Field(default=60.0, ge=0, le=100)
     # Second OCR reading at another resolution (gap 1; see docs/verdicts.md for the choice).
     # A meaningful difference between the two readings needs review.
     ocr_second_dpi: int = Field(default=300, ge=50, le=600)

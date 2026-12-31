@@ -49,7 +49,11 @@ def _only_in_image(
     return [
         u.diff
         for u in compare_readings(
-            reading, image_ocr, settings.ocr_noise_min_similarity, settings.line_match_min_score
+            reading,
+            image_ocr,
+            settings.ocr_noise_min_similarity,
+            settings.line_match_min_score,
+            settings.ocr_noise_max_conf,
         )
         if not u.diff.page_tokens and u.diff.file_tokens
     ]

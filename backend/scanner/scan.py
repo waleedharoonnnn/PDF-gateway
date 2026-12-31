@@ -209,7 +209,11 @@ def scan_pdf(
             t = lap("hard_to_see", t)
             # Gap 1: the two OCR readings must agree.
             uncertain = compare_readings(
-                ocr, second, settings.ocr_noise_min_similarity, settings.line_match_min_score
+                ocr,
+                second,
+                settings.ocr_noise_min_similarity,
+                settings.line_match_min_score,
+                settings.ocr_noise_max_conf,
             )
             t = lap("readings", t)
             for im, read in by_page.get(page.page, []):

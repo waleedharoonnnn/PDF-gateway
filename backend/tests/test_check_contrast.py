@@ -86,3 +86,13 @@ def test_annotation_blanking_text_is_not_rendered(settings: ScannerSettings) -> 
     findings, errors = page_checks(build_pdf([page], {"an": annot, "ap": ap}), settings)
     assert errors == []
     assert [f.text for f in of_type(findings, NOINK)] == ["Real amount 900"]
+
+
+@pytest.mark.parametrize("letter", ["i", "l", "I"])
+def test_a_thin_letter_is_not_low_contrast(letter: str, settings: ScannerSettings) -> None:
+    assert _run(f"BT /F1 40 Tf 72 700 Td ({letter}) Tj ET", settings) == ([], [])
+
+
+def test_a_single_white_letter_on_white_is_still_found(settings: ScannerSettings) -> None:
+    low, _ = _run("1 1 1 rg BT /F1 40 Tf 72 700 Td (i) Tj ET", settings)
+    assert [f.text for f in low] == ["i"]

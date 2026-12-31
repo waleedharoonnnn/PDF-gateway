@@ -33,6 +33,7 @@ function Finished({ scan, onRetry, onReset }: { scan: ScanDetail; onRetry: () =>
     return (
       <>
         <p className={styles.busyText}>It has no result, so don’t rely on it yet.</p>
+        {scan.error && <p className={styles.busyText}>{scan.error.message}</p>}
         <div className={styles.actions}>
           <button type="button" className={`${ui.button} ${ui.large} ${ui.primary}`} onClick={onRetry}>
             Try again

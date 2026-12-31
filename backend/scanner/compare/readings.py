@@ -15,7 +15,7 @@ from rapidfuzz import fuzz
 
 from scanner.compare.align import RawDiff, order_file_lines
 from scanner.compare.normalize import Token, tokens_from_lines
-from scanner.compare.severity import protected_change
+from scanner.compare.severity import is_noise, protected_change
 from scanner.models import BBox, DifferenceType, OcrWord, PageOcr
 
 NOTHING = "(nothing)"
@@ -43,7 +43,11 @@ def _with_boxes(tokens: list[Token], words: list[OcrWord]) -> list[Token]:
 
 
 def compare_readings(
-    first: PageOcr, second: PageOcr, noise_min_similarity: float, line_min_score: float
+    first: PageOcr,
+    second: PageOcr,
+    noise_min_similarity: float,
+    line_min_score: float,
+    noise_max_conf: float = 0.0,
 ) -> list[Uncertain]:
     words_a = sorted(first.words, key=lambda w: w.line)
     words_b = sorted(second.words, key=lambda w: w.line)
@@ -62,6 +66,8 @@ def compare_readings(
         kinds = frozenset(protected_change(ka[i1:i2], kb[j1:j2]))
         if not kinds and pa and pb and fuzz.ratio(pa, pb) / 100 >= noise_min_similarity:
             continue  # OCR noise in an ordinary word
+        if all(is_noise(t.key, t.conf, noise_max_conf) for t in (*a[i1:i2], *b[j1:j2])):
+            continue  # short unsure readings on both sides, such as a signature
         diff = RawDiff(
             DifferenceType.OCR_DISAGREEMENT,
             first.page,

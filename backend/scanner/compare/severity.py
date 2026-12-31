@@ -197,6 +197,19 @@ def kind_of(key: str) -> Kind | None:
     return None
 
 
+NOISE_MAX_CHARS = 2
+
+
+def is_noise(key: str, conf: float | None, max_conf: float) -> bool:
+    """A short, unsure OCR reading that carries no protected meaning."""
+    return (
+        len(key) <= NOISE_MAX_CHARS
+        and conf is not None
+        and conf < max_conf
+        and kind_of(key) is None
+    )
+
+
 def protected_change(page_keys: Iterable[str], file_keys: Iterable[str]) -> set[Kind]:
     """Kinds of protected words that differ between the two sides (as multisets)."""
     a = Counter(k for k in page_keys if kind_of(k))

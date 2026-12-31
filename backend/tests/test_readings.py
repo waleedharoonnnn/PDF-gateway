@@ -78,3 +78,18 @@ def test_safe_text_marks_hard_to_see_words() -> None:
 def test_safe_text_without_markers_is_the_first_reading() -> None:
     a = _ocr("Deposit terms", "held for one month")
     assert build_safe_text(a, [], {}) == ("Deposit terms\nheld for one month", 0, 0)
+
+
+def _unsure(text: str, conf: float) -> PageOcr:
+    box = BBox(x0=10, y0=20, x1=45, y1=32)
+    return PageOcr(page=1, engine="test", words=[OcrWord(text=text, bbox=box, conf=conf, line=1)])
+
+
+def test_short_unsure_readings_are_noise() -> None:
+    assert compare_readings(_unsure("pt", 30), _unsure("if", 25), NOISE, LINE_MIN, 60) == []
+
+
+def test_short_readings_that_matter_are_still_disagreements() -> None:
+    assert compare_readings(_unsure("7", 30), _unsure("1", 25), NOISE, LINE_MIN, 60)
+    assert compare_readings(_unsure("no", 30), _unsure("so", 25), NOISE, LINE_MIN, 60)
+    assert compare_readings(_unsure("pt", 95), _unsure("if", 95), NOISE, LINE_MIN, 60)

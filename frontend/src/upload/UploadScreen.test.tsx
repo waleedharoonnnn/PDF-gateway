@@ -145,7 +145,8 @@ describe('upload screen: checking', () => {
       'GET /scans': { scans: [] },
       'POST /scans': () => {
         posts += 1
-        return new Response(JSON.stringify(scan({ status: 'failed', verdict: null, file_name: 'report.pdf' })), { status: 202 })
+        const error = { code: 'stalled', message: 'The check stopped responding.' }
+        return new Response(JSON.stringify(scan({ status: 'failed', verdict: null, file_name: 'report.pdf', error })), { status: 202 })
       },
     })
     const user = userEvent.setup()
@@ -153,6 +154,7 @@ describe('upload screen: checking', () => {
     await user.upload(screen.getByLabelText('Choose a PDF'), pdf())
     expect(await screen.findByRole('heading', { name: 'The check stopped before it finished' })).toBeInTheDocument()
     expect(screen.queryByText(/match/i)).not.toBeInTheDocument()
+    expect(screen.getByText('The check stopped responding.')).toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: 'Try again' }))
     await screen.findByRole('heading', { name: 'The check stopped before it finished' })
     expect(posts).toBe(2)

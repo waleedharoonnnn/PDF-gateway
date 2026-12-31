@@ -80,6 +80,12 @@ export function reportHeadline(scan: ScanDetail): Headline {
   }
   const unchecked = pagesWhere(scan.pages, (p) => isUnchecked(p) || p.cross_check === 'unsure_blank')
   if (unchecked.length) {
+    if (pagesWhere(scan.pages, (p) => p.cross_check === 'partly').length === unchecked.length) {
+      return {
+        title: TITLES.unchecked,
+        summary: `Words in a picture on ${listPages(unchecked)} of ${name} had no file text to compare with, so they were not cross-checked.`,
+      }
+    }
     return {
       title: TITLES.unchecked,
       summary: `${capitalize(listPages(unchecked))} of ${name} had no file text to compare with, so ${
@@ -100,9 +106,13 @@ export function reportHeadline(scan: ScanDetail): Headline {
  * difference. Never red (design.md section 8). */
 export function reviewNotes(pages: readonly PageSummary[]): string[] {
   const notes: string[] = []
-  const unchecked = pagesWhere(pages, isUnchecked)
+  const unchecked = pagesWhere(pages, (p) => p.cross_check === 'ocr_only')
   if (unchecked.length) {
     notes.push(`${capitalize(listPages(unchecked))} could only be read by eye: there is no file text to compare with.`)
+  }
+  const partly = pagesWhere(pages, (p) => p.cross_check === 'partly')
+  if (partly.length) {
+    notes.push(`Part of ${listPages(partly)} could only be read by eye: words in a picture have no file text to compare with.`)
   }
   const blank = pagesWhere(pages, (p) => p.cross_check === 'unsure_blank')
   if (blank.length) notes.push(`Could not confirm ${listPages(blank)} ${blank.length === 1 ? 'is' : 'are'} blank.`)

@@ -136,10 +136,18 @@ describe('notes', () => {
       page(4, { check_errors: [{ page: 4, check: 'fonts', error: 'ValueError' }] }),
     ])
     expect(notes).toEqual([
-      'Page 1 could only be read by eye: there is no file text to compare with.',
+      'Part of page 1 could only be read by eye: words in a picture have no file text to compare with.',
       'Could not confirm page 2 is blank.',
       'We couldn’t read page 3 clearly.',
       'Some checks could not finish on page 4.',
+    ])
+  })
+})
+
+describe('pages with no file text', () => {
+  it('says the whole page was read by eye', () => {
+    expect(reviewNotes([page(1, { cross_check: 'ocr_only' })])).toEqual([
+      'Page 1 could only be read by eye: there is no file text to compare with.',
     ])
   })
 })

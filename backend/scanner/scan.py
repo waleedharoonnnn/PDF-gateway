@@ -20,6 +20,7 @@ from scanner.compare import compare_page
 from scanner.compare.actualtext import compare_actual_texts
 from scanner.compare.align import RawDiff
 from scanner.compare.coverage import NOT_CHECKED_STATES, page_coverage
+from scanner.compare.hidden_chars import hidden_character_diffs
 from scanner.compare.image_text import image_text
 from scanner.compare.merge import merge
 from scanner.compare.readings import build_safe_text, compare_readings
@@ -193,6 +194,7 @@ def scan_pdf(
             t = time.perf_counter()
             comparison = compare_page(page, ocr, settings)
             page_diffs = list(comparison.diffs)
+            page_diffs.extend(hidden_character_diffs(page))
             t = lap("compare_extractors", t)
             # Gap 1: text a person may miss (OCR words, also inside images, and PDF text).
             # Both readings are checked: small print may only be read at the higher DPI.

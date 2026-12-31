@@ -58,6 +58,8 @@ def _first_numbers(d: RawDiff) -> tuple[str, str] | None:
 
 def title(d: RawDiff) -> str:
     p, f = d.page_text, d.file_text
+    if d.note == "tag_characters":
+        return f"Invisible characters spell a hidden message: {quote(f)}"
     match d.type:
         case DifferenceType.EXTRA_TEXT:
             return f"The file has text that is not on the page: {quote(f)}"
@@ -105,6 +107,14 @@ IMAGE_EXPLANATION = (
 )
 
 
+TAG_EXPLANATION = (
+    "The file holds Unicode characters that draw nothing, so a person cannot see them, "
+    "but an AI can read the message they spell."
+)
+
+
 def explanation(d: RawDiff) -> str:
+    if d.note == "tag_characters":
+        return TAG_EXPLANATION
     base = IMAGE_EXPLANATION if d.note == "image" else EXPLANATIONS[d.type]
     return base + (HIGH_NOTE if d.kinds else "")

@@ -23,7 +23,7 @@ from typing import Any
 import pypdfium2 as pdfium
 import pypdfium2.raw as pdfium_c
 
-from scanner.checks.context import MAX_TEXT_CHARS, _ancestors, _to_page
+from scanner.checks.context import MAX_TEXT_CHARS, _ancestors, _to_page, mark_actual_text
 from scanner.extract.common import PageGeometry
 from scanner.geometry import to_display
 from scanner.models import ActualTextSpan, BBox
@@ -51,23 +51,9 @@ def _mark_labels(raw: Any) -> list[str | None]:
         mark = pdfium_c.FPDFPageObj_GetMark(raw, i)
         if not mark:
             continue
-        size = ctypes.c_ulong()
-        if not pdfium_c.FPDFPageObjMark_GetParamStringValue(
-            mark, b"ActualText", None, 0, ctypes.byref(size)
-        ):
-            continue
-        if size.value <= 2:
-            out.append("")
-            continue
-        buf = ctypes.create_string_buffer(size.value)
-        pdfium_c.FPDFPageObjMark_GetParamStringValue(
-            mark,
-            b"ActualText",
-            ctypes.cast(buf, ctypes.POINTER(ctypes.c_ushort)),
-            size.value,
-            ctypes.byref(size),
-        )
-        out.append(_decode(buf.raw[: size.value - 2]))
+        found, value = mark_actual_text(mark)
+        if found:
+            out.append(value)
     return out
 
 

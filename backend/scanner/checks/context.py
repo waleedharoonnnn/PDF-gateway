@@ -12,6 +12,7 @@ import math
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
+import pikepdf.codec  # registers the "pdfdoc" codec
 import pypdfium2 as pdfium
 import pypdfium2.raw as pdfium_c
 from PIL import Image, ImageChops, ImageStat
@@ -184,28 +185,49 @@ def _object_text(raw: Any, textpage: pdfium.PdfTextPage) -> str:
     return text[:MAX_TEXT_CHARS]
 
 
+def decode_pdf_string(data: bytes) -> str | None:
+    """A PDF text string: UTF-16 or UTF-8 with a byte order mark, else PDFDocEncoding.
+    None when it cannot be decoded."""
+    try:
+        if data.startswith((b"\xfe\xff", b"\xff\xfe")):
+            return data.decode("utf-16")
+        if data.startswith(b"\xef\xbb\xbf"):
+            return data[3:].decode("utf-8")
+        return data.decode("pdfdoc")
+    except UnicodeError:
+        return None
+
+
+def mark_actual_text(mark: Any) -> tuple[bool, str | None]:
+    """(has a label, its value) for one marked-content mark.
+
+    The raw bytes are decoded here: PDFium's string getter misreads UTF-16 labels.
+    """
+    size = ctypes.c_ulong()
+    if not pdfium_c.FPDFPageObjMark_GetParamBlobValue(
+        mark, b"ActualText", None, 0, ctypes.byref(size)
+    ):
+        return False, None
+    if size.value == 0:
+        return True, ""
+    buf = (ctypes.c_ubyte * size.value)()
+    if not pdfium_c.FPDFPageObjMark_GetParamBlobValue(
+        mark, b"ActualText", buf, size.value, ctypes.byref(size)
+    ):
+        return True, None
+    value = decode_pdf_string(bytes(buf))
+    return True, None if value is None else value[:MAX_TEXT_CHARS]
+
+
 def _actual_text(raw: Any) -> str | None:
     """The /ActualText of any marked-content span around the object."""
     for i in range(pdfium_c.FPDFPageObj_CountMarks(raw)):
         mark = pdfium_c.FPDFPageObj_GetMark(raw, i)
         if not mark:
             continue
-        size = ctypes.c_ulong()
-        if not pdfium_c.FPDFPageObjMark_GetParamStringValue(
-            mark, b"ActualText", None, 0, ctypes.byref(size)
-        ):
-            continue
-        if size.value <= 2:
-            return ""  # an empty label hides the drawn text from extraction
-        buf = ctypes.create_string_buffer(size.value)
-        pdfium_c.FPDFPageObjMark_GetParamStringValue(
-            mark,
-            b"ActualText",
-            ctypes.cast(buf, ctypes.POINTER(ctypes.c_ushort)),
-            size.value,
-            ctypes.byref(size),
-        )
-        return buf.raw[: size.value - 2].decode("utf-16-le", errors="replace")[:MAX_TEXT_CHARS]
+        found, value = mark_actual_text(mark)
+        if found:
+            return value
     return None
 
 

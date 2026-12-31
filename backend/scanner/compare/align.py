@@ -38,7 +38,8 @@ class RawDiff:
 
     @property
     def severity(self) -> Severity:
-        return Severity.HIGH if self.kinds else Severity.MEDIUM
+        # Invisible characters that spell a message have no innocent use.
+        return Severity.HIGH if self.kinds or self.note == "tag_characters" else Severity.MEDIUM
 
     @property
     def page_key(self) -> str:
@@ -99,6 +100,33 @@ def _similarity(a: str, b: str) -> float:
     return fuzz.ratio(a, b) / 100
 
 
+# A block whose file side is at least this many times longer than its page side is added
+# text (often next to a little OCR noise), not a changed word.
+BUNDLE_RATIO = 4
+
+
+def _by_line(tokens: tuple[Token, ...]) -> list[tuple[Token, ...]]:
+    lines: dict[int, list[Token]] = {}
+    for t in tokens:
+        lines.setdefault(t.line, []).append(t)
+    return [tuple(v) for v in lines.values()]
+
+
+def _added(page: int, extractor: Extractor | None, f: tuple[Token, ...]) -> list[RawDiff]:
+    """Text only in the file: one difference per line, so each hidden line is listed."""
+    return [
+        RawDiff(
+            DifferenceType.EXTRA_TEXT,
+            page,
+            extractor,
+            (),
+            line,
+            frozenset(protected_change([], [t.key for t in line])),
+        )
+        for line in _by_line(f)
+    ]
+
+
 def compare_tokens(
     page: int,
     extractor: Extractor | None,
@@ -136,9 +164,15 @@ def compare_tokens(
                 continue
             if not kinds and _similarity(pk, fk) >= noise_min_similarity:
                 continue  # OCR noise
+            if len(_by_line(f)) > 1 and len(fk) >= BUNDLE_RATIO * len(pk):
+                # The page words are kept as their own difference, never dropped.
+                page_kinds = frozenset(protected_change(a[i1:i2], []))
+                out.append(RawDiff(DifferenceType.MISSING_TEXT, page, extractor, p, (), page_kinds))
+                out.extend(_added(page, extractor, f))
+                continue
             out.append(RawDiff(DifferenceType.CHANGED_TEXT, page, extractor, p, f, kinds))
         elif f:
-            out.append(RawDiff(DifferenceType.EXTRA_TEXT, page, extractor, (), f, kinds))
+            out.extend(_added(page, extractor, f))
         else:
             out.append(RawDiff(DifferenceType.MISSING_TEXT, page, extractor, p, (), kinds))
     return _pair_moves(out)

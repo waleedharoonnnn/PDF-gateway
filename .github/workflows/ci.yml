@@ -53,7 +53,7 @@ jobs:
       - name: Type check
         run: uv run mypy scanner app
       - name: Tests (including the Linux-only network block of the parsing worker)
-        run: uv run pytest
+        run: uv run pytest -v -o faulthandler_timeout=300
       - name: Python dependency scan
         # CVE-2026-137940 (Pillow ImageMath, no fixed release) is accepted: docs/security.md item 15.
         run: uv run pip-audit --ignore-vuln CVE-2026-137940
